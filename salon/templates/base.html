@@ -7,16 +7,22 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  {% block head_assets %}{% endblock %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
 </head>
 <body>
   <nav class="navbar">
     <div class="container navbar-inner">
       <a href="{{ url_for('main.index') }}" class="brand">
-        <img src="{{ url_for('static', filename='images/logo.png') }}"
-             alt="Mademoiselle Estética & Beleza"
-             class="brand-logo"
-             onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+        <picture>
+          <source srcset="{{ url_for('static', filename='images/logo-small.webp') }}" type="image/webp" />
+          <img src="{{ url_for('static', filename='images/logo-small.png') }}"
+               width="240" height="120"
+               alt="Mademoiselle Estética & Beleza"
+               class="brand-logo"
+               decoding="async"
+               onerror="this.style.display='none'; this.closest('picture').nextElementSibling.style.display='flex';" />
+        </picture>
         <span class="brand-text">
           <span class="brand-icon">✦</span>
           <span class="brand-name">Mademoiselle</span>
@@ -109,10 +115,16 @@
 
         <!-- Brand -->
         <div class="footer-col footer-col-brand">
-          <img src="{{ url_for('static', filename='images/logo.png') }}"
-               alt="Mademoiselle"
-               class="footer-logo"
-               onerror="this.style.display='none';" />
+          <picture>
+            <source srcset="{{ url_for('static', filename='images/logo-small.webp') }}" type="image/webp" />
+            <img src="{{ url_for('static', filename='images/logo-small.png') }}"
+                 width="240" height="120"
+                 alt="Mademoiselle"
+                 class="footer-logo"
+                 loading="lazy"
+                 decoding="async"
+                 onerror="this.style.display='none';" />
+          </picture>
           <p class="footer-tagline">{% if lang == 'pt' %}Estética & Beleza por Daniela Alves{% else %}Aesthetics & Beauty by Daniela Alves{% endif %}</p>
           <div class="footer-social">
             <a href="https://wa.me/351910668153" target="_blank" rel="noopener" class="footer-social-btn footer-social-wa" aria-label="WhatsApp">

@@ -27,6 +27,14 @@
         rel="stylesheet"
         href="{{ url_for('static', filename='css/style.css') }}"
     >
+
+    <link
+        rel="preload"
+        as="image"
+        href="{{ url_for('static', filename='images/background.webp') }}"
+        type="image/webp"
+        fetchpriority="high"
+    >
 </head>
 
 <body class="welcome-page">
@@ -37,11 +45,21 @@
 
         <div class="welcome-brand">
 
-            <img
-                src="{{ url_for('static', filename='images/logo.png') }}"
-                class="welcome-logo"
-                alt="Mademoiselle Estética & Beleza"
-            >
+            <picture>
+                <source
+                    srcset="{{ url_for('static', filename='images/logo.webp') }}"
+                    type="image/webp"
+                >
+                <img
+                    src="{{ url_for('static', filename='images/logo.png') }}"
+                    width="800"
+                    height="400"
+                    class="welcome-logo"
+                    alt="Mademoiselle Estética & Beleza"
+                    decoding="async"
+                    fetchpriority="high"
+                >
+            </picture>
 
         </div>
 

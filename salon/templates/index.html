@@ -1,5 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{% if lang == 'pt' %}Mademoiselle Estética & Beleza{% else %}Mademoiselle Aesthetics & Beauty{% endif %}{% endblock %}
+{% block head_assets %}
+  <link rel="preload" as="image" href="{{ url_for('static', filename='images/background.webp') }}" type="image/webp" fetchpriority="high" />
+{% endblock %}
 
 {% block content %}
 <!-- Hero -->
@@ -7,10 +10,16 @@
   <div class="hero-bg"></div>
   <div class="container hero-content">
     <div class="hero-logo-wrap">
-      <img src="{{ url_for('static', filename='images/logo.png') }}"
-           alt="Mademoiselle Estética & Beleza"
-           class="hero-logo"
-           onerror="this.style.display='none'; this.nextElementSibling.style.display='block';" />
+      <picture>
+        <source srcset="{{ url_for('static', filename='images/logo.webp') }}" type="image/webp" />
+        <img src="{{ url_for('static', filename='images/logo.png') }}"
+             width="800" height="400"
+             alt="Mademoiselle Estética & Beleza"
+             class="hero-logo"
+             decoding="async"
+             fetchpriority="high"
+             onerror="this.style.display='none'; this.closest('picture').nextElementSibling.style.display='block';" />
+      </picture>
       <p class="hero-eyebrow" style="display:none;">{% if lang == 'pt' %}Bem-vinda à{% else %}Welcome to{% endif %}</p>
     </div>
     <h1 class="hero-title">Mademoiselle</h1>
@@ -66,11 +75,17 @@
 <section class="showcase-section">
   <div class="container showcase-inner">
     <div class="showcase-image-wrap">
-      <img
-        src="{{ url_for('static', filename='images/essence.png') }}"
-        alt="Mademoiselle Estética & Beleza"
-        class="showcase-img"
-      />
+      <picture>
+        <source srcset="{{ url_for('static', filename='images/essence.webp') }}" type="image/webp" />
+        <img
+          src="{{ url_for('static', filename='images/essence.png') }}"
+          width="640" height="640"
+          alt="Mademoiselle Estética & Beleza"
+          class="showcase-img"
+          loading="lazy"
+          decoding="async"
+        />
+      </picture>
       <div class="showcase-badge">
         <span class="showcase-badge-icon">✦</span>
         <span>{% if lang == 'pt' %}Arte & Beleza{% else %}Art & Beauty{% endif %}</span>

@@ -44,6 +44,7 @@ img { max-width: 100%; display: block; }
   color: var(--rose-dark); white-space: nowrap; flex-shrink: 0;
 }
 .brand-logo { height: 48px; width: auto; object-fit: contain; }
+.brand > picture { display: flex; flex: 0 0 auto; }
 .brand-text { display: flex; align-items: center; gap: 8px; }
 .brand-icon { color: var(--gold); font-size: 1rem; }
 .brand-name {
@@ -108,6 +109,10 @@ img { max-width: 100%; display: block; }
 .hero-bg {
   position: absolute; inset: 0; z-index: 0;
   background-image: url('/static/images/background.png');
+  background-image: image-set(
+    url('/static/images/background.webp') type('image/webp'),
+    url('/static/images/background.png') type('image/png')
+  );
   background-size: cover; background-position: center;
   background-repeat: no-repeat;
 }
@@ -140,6 +145,7 @@ img { max-width: 100%; display: block; }
 }
 
 .hero-logo-wrap { margin-bottom: 20px; }
+.hero-logo-wrap > picture { display: block; }
 .hero-logo { height: 378px; width: auto; object-fit: contain; margin-bottom: 8px; }
 .hero-eyebrow { font-size: 0.82rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); }
 .hero-by { font-size: 0.75em; font-weight: 400; font-style: normal; color: var(--text-muted); letter-spacing: 0.02em; }
@@ -174,6 +180,7 @@ img { max-width: 100%; display: block; }
   width: 100%; height: 100%; object-fit: cover; display: block;
   transition: transform 0.6s ease;
 }
+.showcase-image-wrap > picture { display: block; width: 100%; height: 100%; }
 .showcase-image-wrap:hover .showcase-img { transform: scale(1.03); }
 .showcase-fallback .showcase-img { display: none; }
 .showcase-image-wrap::before {
@@ -820,6 +827,16 @@ img { max-width: 100%; display: block; }
             rgba(255, 249, 247, 0.28)
         ),
         url("../images/background.png");
+
+    background-image:
+        linear-gradient(
+            rgba(255, 249, 247, 0.28),
+            rgba(255, 249, 247, 0.28)
+        ),
+        image-set(
+            url("../images/background.webp") type("image/webp"),
+            url("../images/background.png") type("image/png")
+        );
 
     background-size: cover;
     background-position: center;

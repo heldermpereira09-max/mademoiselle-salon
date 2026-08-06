@@ -376,6 +376,7 @@ img { max-width: 100%; display: block; }
 .service-select-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .service-select-name { font-size: 0.88rem; font-weight: 500; color: var(--dark); }
 .service-select-meta { font-size: 0.78rem; color: var(--text-muted); }
+.service-compact-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px;border:1px solid var(--gold);border-radius:var(--radius);background:#fffdf9}.service-compact-summary[hidden]{display:none}
 
 .service-preselected-card {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px;
@@ -394,6 +395,17 @@ img { max-width: 100%; display: block; }
 .service-preselected-change:hover { border-color: var(--rose-light); color: var(--rose-dark); background: var(--rose-pale); }
 
 .date-time-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.waiting-list-panel { margin-top: 20px; padding: 20px; border: 1px solid #d9c9d9; border-radius: 14px; background: #fbf7fb; overflow-wrap: anywhere; }
+.waiting-list-panel form, .waiting-list-date-fields, [data-waiting-custom-time] { display: grid; gap: 16px; }
+.waiting-list-panel fieldset { display: grid; gap: 10px; min-width: 0; }
+.waiting-list-panel button, .waiting-list-panel input, .waiting-list-panel select { min-height: 44px; }
+.waiting-list-summary { display: grid; gap: 4px; padding: 12px; border-radius: 10px; background: #fff; }
+.booking-alternatives { display: flex; flex-wrap: wrap; gap: 10px; }
+.booking-alternative { flex: 1 1 180px; white-space: normal; }
+.booking-consents{display:grid;gap:1rem;min-width:0;padding:1rem;border:1px solid #d9c9d9;border-radius:12px}.booking-consents section,.booking-consents fieldset{display:grid;gap:.6rem;min-width:0}.booking-consents label{display:flex;gap:.5rem;align-items:flex-start;overflow-wrap:anywhere}.booking-consents input[type="radio"]{flex:0 0 auto;margin-top:.2rem}
+.marketing-question{font-weight:600}.marketing-channels{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;padding:.7rem;border-radius:10px;background:#fff}.marketing-channels[hidden]{display:none}
+.compact-contact,.required-ack{display:grid;gap:.65rem}.compact-contact label,.required-ack{align-items:flex-start}.field-error,.form-error-summary{color:#8b2635;font-weight:600}.form-error-summary{margin:1rem 0;padding:1rem;border:1px solid #8b2635;border-radius:10px;background:#fff7f8}.privacy-link{font-size:.85rem}
+.waiting-list-panel hr { margin: 20px 0; border: 0; border-top: 1px solid #d9c9d9; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .form-group-full { grid-column: 1 / -1; }
 .form-group { display: flex; flex-direction: column; gap: 6px; }
@@ -410,6 +422,7 @@ img { max-width: 100%; display: block; }
 .form-group textarea:focus { outline: none; border-color: var(--rose); box-shadow: 0 0 0 3px rgba(192,123,150,0.12); }
 .form-group textarea { resize: vertical; min-height: 80px; }
 .form-submit { text-align: center; }
+@media(max-width:700px){.date-time-row,.form-grid{grid-template-columns:1fr}.waiting-list-panel{padding:14px}.booking-form input,.booking-form select,.waiting-list-panel input,.waiting-list-panel select{font-size:16px}.booking-alternatives{display:grid}.service-compact-summary{position:sticky;top:8px;z-index:2}}
 
 /* ─── Booking Success ─────────────────────── */
 .success-card {
@@ -429,18 +442,20 @@ img { max-width: 100%; display: block; }
 
 /* ─── Contact ─────────────────────────────── */
 .contact-container { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: start; }
-.contact-info h2, .contact-outlook h2 { font-family: var(--font-serif); font-size: 1.6rem; color: var(--dark); margin-bottom: 28px; }
+.contact-info h2, .contact-location h2 { font-family: var(--font-serif); font-size: 1.6rem; color: var(--dark); margin-bottom: 28px; }
+.contact-location-selector { display: grid; gap: 7px; margin-bottom: 24px; color: var(--dark); font-size: 0.85rem; font-weight: 600; }
+.contact-location-selector select { width: 100%; min-height: 46px; padding: 10px 13px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--dark); font: inherit; }
+.contact-location-selector select:focus-visible { outline: 3px solid rgba(192,123,150,.28); outline-offset: 2px; border-color: var(--rose); }
 .contact-item { display: flex; gap: 16px; margin-bottom: 24px; align-items: flex-start; }
 .contact-icon { font-size: 1.4rem; flex-shrink: 0; margin-top: 2px; }
 .contact-link { color: var(--rose-dark); text-decoration: underline; text-underline-offset: 3px; transition: color var(--transition); }
 .contact-link:hover { color: var(--rose); }
 .contact-item strong { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 4px; color: var(--dark); }
 .contact-item p { font-size: 0.9rem; color: var(--text-muted); line-height: 1.6; }
-.outlook-card { background: var(--bg-alt); border: 1px solid var(--border); border-radius: var(--radius); padding: 32px; text-align: center; }
-.outlook-icon { font-size: 3rem; margin-bottom: 14px; }
-.outlook-card h3 { font-family: var(--font-serif); font-size: 1.3rem; color: var(--dark); margin-bottom: 10px; }
-.outlook-card p { font-size: 0.9rem; color: var(--text-muted); line-height: 1.6; margin-bottom: 20px; }
-.outlook-badge { display: inline-block; padding: 6px 18px; background: var(--lilac-light); color: var(--lilac); border-radius: 50px; font-size: 0.82rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.contact-map-card { width: 100%; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-alt); box-shadow: var(--shadow); overflow: hidden; }
+.contact-map { display: block; width: 100%; min-height: 410px; border: 0; border-radius: calc(var(--radius) - 4px); background: var(--border); }
+.contact-map-link { display: inline-flex; margin-top: 16px; }
+.contact-map-link:focus-visible { outline: 3px solid var(--dark); outline-offset: 3px; }
 
 /* ─── Footer ──────────────────────────────── */
 .footer-gold-divider {
@@ -619,11 +634,54 @@ img { max-width: 100%; display: block; }
 
 /* ─── Responsive ──────────────────────────── */
 @media (max-width: 900px) {
+  .navbar-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand menu"
+      "salon language";
+    column-gap: 12px;
+    row-gap: 8px;
+    height: auto;
+    min-height: 72px;
+    padding: 8px 16px 10px;
+  }
+  .brand { grid-area: brand; min-width: 0; gap: 8px; }
+  .brand-logo { width: auto; height: 39px; flex: 0 0 auto; }
+  .brand-text { min-width: 0; gap: 5px; }
+  .brand-name { font-size: 1.25rem; letter-spacing: 0.01em; white-space: normal; }
   .nav-links { display: none; }
+  .nav-actions { display: contents; }
   .nav-cta { display: none; }
-  .menu-toggle { display: block; }
+  .menu-toggle {
+    display: block;
+    grid-area: menu;
+    justify-self: end;
+    align-self: center;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 4px;
+  }
+  .salon-selector {
+    grid-area: salon;
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 7px;
+  }
+  .salon-selector-text { display: grid; min-width: 0; line-height: 1.2; }
+  .salon-selector-text small { font-size: .65rem; color: var(--text-muted); }
+  .salon-selector-text strong { font-size: .82rem; overflow-wrap: anywhere; }
+  .navbar-inner > .nav-actions > .lang-switcher,
+  .navbar-inner .nav-actions > .lang-switcher {
+    grid-area: language;
+    justify-self: end;
+    align-self: center;
+    white-space: nowrap;
+  }
   .stats-grid { grid-template-columns: repeat(2, 1fr); }
   .date-time-row { grid-template-columns: 1fr; }
+  .waiting-list-panel { width: 100%; padding: 16px; overflow-x: hidden; }
   .form-grid { grid-template-columns: 1fr; }
   .form-group-full { grid-column: 1; }
   .contact-container { grid-template-columns: 1fr; }
@@ -640,6 +698,11 @@ img { max-width: 100%; display: block; }
   .service-select-grid { grid-template-columns: 1fr; }
   .success-card { padding: 36px 20px; }
   .form-section { padding: 20px; }
+  .contact-container { gap: 32px; min-width: 0; }
+  .contact-info, .contact-location, .contact-map-card { min-width: 0; max-width: 100%; }
+  .contact-map-card { padding: 10px; }
+  .contact-map { min-height: 320px; }
+  .contact-map-link { display: flex; width: 100%; justify-content: center; }
   .hero-logo {
     max-width: 240px;
     width: 80%;
@@ -1277,4 +1340,9 @@ img { max-width: 100%; display: block; }
         min-height: 135px;
     }
 
+}
+@media (max-width: 360px) {
+  .navbar-inner { padding-inline: 12px; column-gap: 8px; }
+  .brand-name { font-size: 1.15rem; }
+  .brand-icon { font-size: .85rem; }
 }

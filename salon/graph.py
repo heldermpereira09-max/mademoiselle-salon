@@ -6,6 +6,8 @@ from zoneinfo import ZoneInfo
 import requests
 from msal import ConfidentialClientApplication
 
+from .email_policy import EmailDeliveryResult, should_ignore_test_email
+
 
 GRAPH_BASE_URL = "https://graph.microsoft.com/v1.0"
 LISBON_TZ = ZoneInfo("Europe/Lisbon")
@@ -180,6 +182,55 @@ def get_calendar_events(appointment_date, exclude_event_id=None):
     return busy_periods
 
 
+def delete_calendar_event(event_id, calendar_id=None):
+    if not event_id:
+        return True
+    settings = _settings()
+    mailbox = quote(settings["MS_MAILBOX"], safe="")
+    calendar_id = quote(calendar_id or settings["MS_CALENDAR_ID"], safe="")
+    encoded_event = quote(event_id, safe="")
+    _request("DELETE", f"{GRAPH_BASE_URL}/users/{mailbox}/calendars/{calendar_id}/events/{encoded_event}")
+    return True
+
+
+def create_block_calendar_event(*, calendar_id, salon_name, title, notes,
+                                start_datetime, end_datetime):
+    settings = _settings()
+    mailbox = quote(settings["MS_MAILBOX"], safe="")
+    encoded_calendar = quote(calendar_id, safe="")
+    payload = {
+        "subject": f"[{salon_name}] {title}",
+        "body": {"contentType": "text", "content": notes or title},
+        "start": {"dateTime": start_datetime.replace(tzinfo=LISBON_TZ).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": "UTC"},
+        "end": {"dateTime": end_datetime.replace(tzinfo=LISBON_TZ).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": "UTC"},
+        "showAs": "busy",
+        "isReminderOn": False,
+    }
+    event = _request("POST", f"{GRAPH_BASE_URL}/users/{mailbox}/calendars/{encoded_calendar}/events",
+                     json=payload, headers={"Content-Type": "application/json"})
+    if not event or not event.get("id"):
+        raise GraphError("A Microsoft Graph não devolveu o ID do bloqueio.")
+    return event["id"]
+
+
+def update_block_calendar_event(*, event_id, calendar_id, salon_name, title,
+                                notes, start_datetime, end_datetime):
+    settings = _settings()
+    mailbox = quote(settings["MS_MAILBOX"], safe="")
+    encoded_calendar = quote(calendar_id, safe="")
+    encoded_event = quote(event_id, safe="")
+    payload = {
+        "subject": f"[{salon_name}] {title}",
+        "body": {"contentType": "text", "content": notes or title},
+        "start": {"dateTime": start_datetime.replace(tzinfo=LISBON_TZ).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": "UTC"},
+        "end": {"dateTime": end_datetime.replace(tzinfo=LISBON_TZ).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": "UTC"},
+        "showAs": "busy",
+    }
+    _request("PATCH", f"{GRAPH_BASE_URL}/users/{mailbox}/calendars/{encoded_calendar}/events/{encoded_event}",
+             json=payload, headers={"Content-Type": "application/json"})
+    return True
+
+
 def _calendar_event_payload(
     *,
     salon_name,
@@ -328,6 +379,8 @@ def update_calendar_event(
 
 
 def _send_html_email(recipient, subject, body):
+    if should_ignore_test_email(recipient):
+        return EmailDeliveryResult.ignored_test_address()
     settings = _settings()
     mailbox = quote(settings["MS_MAILBOX"], safe="")
     payload = {
@@ -365,6 +418,8 @@ def send_confirmation_email(
     appointment_time,
     duration_minutes,
     price,
+    cancellation_url=None,
+    communication_preferences_url=None,
 ):
     """Envia a confirmação da marcação para o cliente."""
 
@@ -406,6 +461,15 @@ def send_confirmation_email(
         <p>Obrigada,<br>Mademoiselle Estética &amp; Beleza</p>
         """
 
+    if cancellation_url:
+        label = "Cancel appointment" if language == "en" else "Cancelar marcação"
+        body += f'<p><a href="{cancellation_url}">{label}</a></p>'
+    if communication_preferences_url:
+        if language == "en":
+            prompt, label = "Would you like to receive news and promotions?", "Choose preferences"
+        else:
+            prompt, label = "Pretende receber novidades e promoções?", "Escolher preferências"
+        body += f'<p>{prompt} <a href="{communication_preferences_url}">{label}</a></p>'
     return _send_html_email(recipient, subject, body)
 
 
@@ -463,4 +527,56 @@ def send_booking_updated_email(
         <p>Obrigada,<br>Mademoiselle Estética &amp; Beleza</p>
         """
 
+    return _send_html_email(recipient, subject, body)
+
+
+def send_waiting_list_offer_email(*, recipient, language, client_name, salon_name,
+                                  service_name, starts_at, expires_at, accept_url):
+    if language == "en":
+        subject = "A slot is available"
+        body = (
+            f"<p>Hello {client_name},</p><p>A slot is available for {service_name} "
+            f"at {salon_name} on {starts_at:%d/%m/%Y} at {starts_at:%H:%M}.</p>"
+            f"<p><a href=\"{accept_url}\">Accept this slot</a></p>"
+            f"<p>This offer expires at {expires_at:%H:%M}.</p>"
+        )
+    else:
+        subject = "Existe uma vaga disponível"
+        body = (
+            f"<p>Olá {client_name},</p><p>Existe uma vaga disponível para {service_name} "
+            f"em {salon_name}, no dia {starts_at:%d/%m/%Y} às {starts_at:%H:%M}.</p>"
+            f"<p><a href=\"{accept_url}\">Aceitar esta vaga</a></p>"
+            f"<p>A oferta expira às {expires_at:%H:%M}.</p>"
+        )
+    return _send_html_email(recipient, subject, body)
+
+
+def send_waiting_list_expired_email(*, recipient, language, client_name):
+    if language == "en":
+        subject = "Your Waiting List entry has ended"
+        message = "We could not find an available appointment matching the dates and times you selected. Your Waiting List entry has ended."
+    else:
+        subject = "A sua entrada na Lista de Espera terminou"
+        message = "Não foi possível encontrar uma vaga compatível com as datas e horários que indicou. A sua entrada na Lista de Espera terminou."
+    return _send_html_email(recipient, subject, f"<p>{client_name},</p><p>{message}</p>")
+
+
+def send_booking_cancellation_email(*, recipient, language, client_name, salon_name,
+                                    service_name, appointment):
+    if language == "en":
+        subject = "Your appointment has been cancelled"
+        body = f"<p>Hello {client_name},</p><p>Your {service_name} appointment at {salon_name} on {appointment:%d/%m/%Y} at {appointment:%H:%M} has been cancelled.</p>"
+    else:
+        subject = "A sua marcação foi cancelada"
+        body = f"<p>Olá {client_name},</p><p>A sua marcação de {service_name} em {salon_name}, no dia {appointment:%d/%m/%Y} às {appointment:%H:%M}, foi cancelada.</p>"
+    return _send_html_email(recipient, subject, body)
+
+
+def send_booking_review_request_email(*, recipient, language, client_name, salon_name):
+    if language == "en":
+        subject = f"How was your visit to {salon_name}?"
+        body = f"<p>Hello {client_name},</p><p>We would appreciate your feedback about your visit to {salon_name}.</p>"
+    else:
+        subject = f"Como foi a sua visita a {salon_name}?"
+        body = f"<p>Olá {client_name},</p><p>Gostaríamos de receber a sua avaliação sobre a visita a {salon_name}.</p>"
     return _send_html_email(recipient, subject, body)

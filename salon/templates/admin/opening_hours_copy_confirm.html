@@ -1,0 +1,17 @@
+{% extends "admin/base.html" %}
+{% block title %}Confirmar cópia de horários{% endblock %}
+{% block content %}
+  <h1>Confirmar cópia de horários</h1>
+  <div class="admin-alert admin-alert-warning" role="alert" aria-live="assertive">
+    <p><strong>Origem:</strong> {{ source.name }} — {{ weekday_names[source_weekday] }}</p>
+    <p><strong>Destino:</strong> {{ destination.name }} — {% for day in destination_weekdays %}{{ weekday_names[day] }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+    <p><strong>Tipo:</strong> {{ schedule_types|join(', ') }}</p>
+    <p><strong>Períodos que serão substituídos:</strong></p><ul>{% for key, periods in replaced.items() %}<li>{{ key[0] }} — {{ weekday_names[key[1]] }}: {% for start, end in periods %}{{ start }}–{{ end }}{% if not loop.last %}, {% endif %}{% else %}Fechado{% endfor %}</li>{% endfor %}</ul>
+  </div>
+  <form method="post" action="{{ url_for('admin.opening_hours_copy') }}">
+    <input type="hidden" name="source_salon_id" value="{{ source.id }}"><input type="hidden" name="destination_salon_id" value="{{ destination.id }}"><input type="hidden" name="source_weekday" value="{{ source_weekday }}"><input type="hidden" name="schedule_type" value="{{ 'both' if schedule_types|length == 2 else ('opening' if schedule_types[0] == 'opening' else 'online') }}"><input type="hidden" name="confirmed" value="yes">
+    {% for day in destination_weekdays %}<input type="hidden" name="destination_weekdays" value="{{ day }}">{% endfor %}
+    <button class="admin-touch" type="submit">Confirmar e substituir</button>
+    <a class="admin-link admin-touch" href="{{ url_for('admin.opening_hours') }}">Cancelar</a>
+  </form>
+{% endblock %}

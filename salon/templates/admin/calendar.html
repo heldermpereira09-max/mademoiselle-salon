@@ -1,0 +1,143 @@
+{% extends "admin/base.html" %}
+{% block title %}Calendário — {{ calendar_day_label if calendar_view == 'day' else {'week': 'Semana', 'month': 'Mês'}[calendar_view] }}{% endblock %}
+{% macro compact_event(event) %}
+  <a
+    class="admin-compact-event admin-calendar-event-{{ event.color }} is-{{ event.state }}{% if event.outside_habitual_hours %} is-outside-habitual{% endif %}{% if event.outside_opening_hours %} is-outside-opening{% endif %}"
+    href="{{ url_for('admin.booking_detail', booking_id=event.booking.id) }}"
+    aria-label="Abrir marcação de {{ event.booking.client_name }} às {{ event.booking.appointment_time.strftime('%H:%M') }}">
+    <time>{{ event.booking.appointment_time.strftime("%H:%M") }}</time>
+    <strong>{{ event.booking.client_name }}</strong>
+    <span>{{ event.booking.service.name_pt }} · {{ event.booking.salon.name }}</span>
+    {% if event.outside_opening_hours %}<small>Fora do funcionamento</small>{% elif event.outside_habitual_hours %}<small>Fora das marcações online</small>{% endif %}
+  </a>
+{% endmacro %}
+{% block content %}
+{% if calendar_view == 'day' and waitlist_active_offers %}<section class="admin-waitlist-offer-status" aria-label="Estado das ofertas">{% for offer in waitlist_active_offers %}<span class="admin-count-badge">Oferta {{ 'enviada' if offer.whatsapp_sent_at or offer.email_sent_at else 'pendente' }} · {{ 'A aguardar resposta' if offer.status == 'pending' else 'Expirada' if offer.status == 'expired' else 'Aceite' if offer.status == 'accepted' else offer.status }}</span>{% endfor %}</section>{% endif %}
+<details class="admin-calendar-filters"><summary class="admin-touch">Salões e filtros</summary><form class="admin-toolbar" method="get"><input type="hidden" name="view" value="{{ calendar_view }}"><input type="hidden" name="date" value="{{ selected_date.isoformat() }}"><fieldset data-salon-checks><legend>Salões</legend><label class="admin-inline-check"><input type="checkbox" data-select-all-salons> Selecionar todos</label>{% for salon in authorized_salons %}<label class="admin-inline-check"><input name="salon_ids" type="checkbox" value="{{ salon.id }}" {% if salon.id in selected_salon_ids %}checked{% endif %}> {{ salon.name }}</label>{% endfor %}<button type="button" data-clear-salons>Limpar seleção</button></fieldset><label>Vista operacional<select name="group"><option value="salon">Por salão</option><option value="staff" {% if request.args.get('group')=='staff' %}selected{% endif %}>Por funcionária</option></select></label><label>Funcionária<select name="staff_id"><option value="">Todas</option>{% for staff in staff_members %}<option value="{{ staff.id }}" {% if selected_staff_id==staff.id %}selected{% endif %}>{{ staff.name }}</option>{% endfor %}</select></label><button>Aplicar</button></form></details>
+<details class="admin-calendar-legend"><summary>Legenda</summary><div><span class="legend-swatch is-vacation"></span> Férias <span class="legend-swatch is-holiday"></span> Feriado <span class="legend-swatch is-lunch"></span> Almoço <span class="legend-swatch is-meeting"></span> Reunião <span class="legend-swatch is-training"></span> Formação <span class="legend-swatch is-maintenance"></span> Manutenção</div><p>⚠ Sincronização ou validação pendente · ⛔ Conflito de horário ou recurso</p></details>
+<section class="admin-bottom-sheet" data-block-sheet hidden role="dialog" aria-modal="true" aria-labelledby="blockSheetTitle"><div class="admin-sheet-handle"></div><h2 id="blockSheetTitle">Ações do bloqueio</h2><p data-block-summary></p><a class="admin-sheet-action" data-block-edit>Ver/Editar</a><a class="admin-sheet-action" data-block-duplicate>Duplicar</a><a class="admin-sheet-action" data-block-repeat>Repetir</a><form method="post" data-block-sync-form data-confirm-submit="Tentar sincronizar novamente?"><button>Tentar sincronizar novamente</button></form><form method="post" data-block-delete-form data-confirm-submit="Eliminar este bloqueio?"><button class="admin-danger">Eliminar este</button></form><form method="post" data-block-delete-group-form data-confirm-submit="Eliminar todo o grupo?"><input type="hidden" name="scope" value="group"><button class="admin-danger">Eliminar grupo</button></form><button type="button" data-close-sheet>Fechar</button></section>
+{% if staff_columns %}<section class="admin-staff-calendar-columns" aria-label="Calendário por funcionária">{% for column in staff_columns %}<article class="admin-staff-calendar-column" style="--staff-color:{{ column.staff.calendar_color }}"><header><h2>{{ column.staff.name }}</h2><p>{{ column.staff.calendar_name or column.staff.calendar_provider }}</p></header>{% for period in column.periods %}<div class="admin-calendar-period">Horário {{ period.start_time.strftime('%H:%M') }}–{{ period.end_time.strftime('%H:%M') }}{% if period.break_start %}<span>Pausa {{ period.break_start.strftime('%H:%M') }}–{{ period.break_end.strftime('%H:%M') }}</span>{% endif %}</div>{% endfor %}{% for block in column.blocks %}<div class="admin-calendar-block">{{ block.block_type }} · {{ block.reason or '' }}</div>{% endfor %}{% for booking in column.bookings %}<a class="admin-calendar-booking" href="{{ url_for('admin.booking_detail',booking_id=booking.id) }}"><strong>{{ booking.appointment_time.strftime('%H:%M') }} {{ booking.client_name }}</strong><span>{{ booking.service.name_pt }}</span><span>{% for item in booking.resources %}{{ item.resource.name }}{% if not loop.last %}, {% endif %}{% endfor %}</span></a>{% else %}<p class="admin-empty">Sem marcações.</p>{% endfor %}</article>{% endfor %}</section>{% endif %}
+<button class="admin-calendar-fab" type="button" data-open-quick-sheet aria-label="Criar no calendário">+</button><div class="admin-sheet-backdrop" data-sheet-backdrop hidden></div><section class="admin-bottom-sheet" data-quick-sheet hidden role="dialog" aria-modal="true" aria-labelledby="quickSheetTitle"><div class="admin-sheet-handle"></div><h2 id="quickSheetTitle">O que pretende criar?</h2><a class="admin-sheet-action" data-new-booking href="{{ url_for('admin.booking_new') }}">➕ Nova marcação</a><a class="admin-sheet-action" data-new-block href="{{ url_for('admin.calendar_block_new') }}">🚫 Novo bloqueio</a><button type="button" data-close-sheet>Cancelar</button></section><section class="admin-bottom-sheet" data-booking-sheet hidden role="dialog" aria-modal="true" aria-labelledby="bookingSheetTitle"><div class="admin-sheet-handle"></div><h2 id="bookingSheetTitle">Ações da marcação</h2><p data-booking-summary></p><a class="admin-sheet-action" data-booking-detail>Ver detalhe</a><a class="admin-sheet-action" data-booking-edit>Editar</a><a class="admin-sheet-action" data-booking-reschedule>Alterar horário</a><a class="admin-sheet-action" data-booking-staff>Alterar funcionária</a><form method="post" data-booking-cancel-form data-confirm-submit="Confirmar o cancelamento desta marcação?"><label>Motivo opcional<input name="reason" maxlength="150"></label><button class="admin-danger">Cancelar marcação</button></form><button type="button" data-close-sheet>Fechar</button></section>
+{% if calendar_view == 'day' and waitlist_opportunities %}<section class="admin-waitlist-indicators" aria-label="Oportunidades da lista de espera">{% for opportunity in waitlist_opportunities %}<button type="button" class="admin-count-badge admin-touch" data-waitlist-indicator data-target="waitlist-sheet-{{ loop.index }}">🕒 Lista de espera: {{ opportunity.entries|length }}<span class="sr-only">— {{ opportunity.service.name_pt }}, {{ opportunity.starts_at.strftime('%H:%M') }}, {{ opportunity.salon.name }}</span></button><section id="waitlist-sheet-{{ loop.index }}" class="admin-bottom-sheet" data-waitlist-sheet hidden role="dialog" aria-modal="true"><div class="admin-sheet-handle"></div><h2>Lista de espera: {{ opportunity.entries|length }}</h2><p>{{ opportunity.service.name_pt }} · {{ opportunity.starts_at.strftime('%H:%M') }} · {{ opportunity.staff.name }} · {{ opportunity.salon.name }}</p><ol>{% for entry in opportunity.entries %}<li>{{ entry.client_name }} · prioridade {{ entry.priority }}{% if admin_user.can('waitlist_offer') %}<form method="post" action="{{ url_for('admin.waiting_list_calendar_offer') }}"><input type="hidden" name="salon_id" value="{{ opportunity.salon.id }}"><input type="hidden" name="service_id" value="{{ opportunity.service.id }}"><input type="hidden" name="starts_at" value="{{ opportunity.starts_at.isoformat() }}"><input type="hidden" name="entry_id" value="{{ entry.id }}"><button>Escolher cliente</button></form>{% endif %}</li>{% endfor %}</ol><a class="admin-sheet-action" href="{{ url_for('admin.waiting_list', salon_id=opportunity.salon.id, service_id=opportunity.service.id) }}">Ver lista</a>{% if admin_user.can('waitlist_offer') %}<form method="post" action="{{ url_for('admin.waiting_list_calendar_offer') }}"><input type="hidden" name="salon_id" value="{{ opportunity.salon.id }}"><input type="hidden" name="service_id" value="{{ opportunity.service.id }}"><input type="hidden" name="starts_at" value="{{ opportunity.starts_at.isoformat() }}"><button>Criar oferta para o primeiro</button></form>{% endif %}<button type="button" data-close-sheet>Fechar</button></section>{% endfor %}</section>{% endif %}
+  <div class="admin-calendar-page" data-calendar-date="{{ selected_date.isoformat() }}" data-calendar-view="{{ calendar_view }}">
+    <div class="admin-page-heading">
+      <div>
+        <p class="admin-eyebrow">Agenda {{ {'day': 'diária', 'week': 'semanal', 'month': 'mensal'}[calendar_view] }}</p>
+        {% if calendar_view == 'day' %}
+          <h1 class="admin-calendar-day-title" aria-label="{{ calendar_day_label }}">{{ calendar_day_label }}</h1>
+        {% elif calendar_view == 'week' %}
+          <h1>Semana de {{ calendar_data.start_date.strftime("%d/%m") }} a {{ calendar_data.end_date.strftime("%d/%m/%Y") }}</h1>
+        {% else %}
+          <h1>{{ selected_date.strftime("%m/%Y") }}</h1>
+        {% endif %}
+      </div>
+      <a class="admin-link primary admin-touch" href="{{ url_for('admin.booking_new', date=selected_date.isoformat()) }}">+ Nova marcação</a>
+    </div>
+
+    <nav class="admin-calendar-view-switcher" aria-label="Vista do calendário">
+      {% for value, label in (("day", "Dia"), ("week", "Semana"), ("month", "Mês")) %}
+        <a
+          class="admin-calendar-view-option admin-touch{% if calendar_view == value %} active{% endif %}"
+          href="{{ url_for('admin.calendar', view=value, date=selected_date.isoformat(), salon_ids=calendar_salon_params) }}"
+          {% if calendar_view == value %}aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+
+    <nav class="admin-calendar-navigation" aria-label="Navegar no calendário">
+      <a class="admin-link admin-touch" data-calendar-nav="previous" href="{{ url_for('admin.calendar', view=calendar_view, date=previous_date.isoformat(), salon_ids=calendar_salon_params) }}">← {{ {'day': 'Dia anterior', 'week': 'Semana anterior', 'month': 'Mês anterior'}[calendar_view] }}</a>
+      <a class="admin-link admin-touch" data-calendar-nav="today" href="{{ url_for('admin.calendar', view=calendar_view, date=today.isoformat(), salon_ids=calendar_salon_params) }}">Hoje</a>
+      <a class="admin-link admin-touch" data-calendar-nav="next" href="{{ url_for('admin.calendar', view=calendar_view, date=next_date.isoformat(), salon_ids=calendar_salon_params) }}">{{ {'day': 'Dia seguinte', 'week': 'Semana seguinte', 'month': 'Mês seguinte'}[calendar_view] }} →</a>
+      <form class="admin-calendar-date-form" method="get">
+        <input name="view" type="hidden" value="{{ calendar_view }}">
+        {% for salon_id in calendar_salon_params %}<input name="salon_ids" type="hidden" value="{{ salon_id }}">{% endfor %}
+        <label class="sr-only" for="calendarDate">Escolher data</label>
+        <input id="calendarDate" name="date" type="date" value="{{ selected_date.isoformat() }}" aria-label="Escolher data">
+        <button class="admin-touch" type="submit">Ir</button>
+      </form>
+    </nav>
+
+    {% if calendar_data.conflicts or calendar_data.outside_hours %}
+      <section class="admin-calendar-warning" role="alert">
+        <h2>Inconsistências encontradas</h2>
+        {% for booking in calendar_data.conflicts %}
+          <p>Conflito em {{ booking.appointment_date.strftime('%d/%m') }}: <a href="{{ url_for('admin.booking_detail', booking_id=booking.id) }}">marcação #{{ booking.id }} — {{ booking.client_name }}</a></p>
+        {% endfor %}
+        {% for booking in calendar_data.outside_hours %}
+          <p>Fora do horário em {{ booking.appointment_date.strftime('%d/%m') }}: <a href="{{ url_for('admin.booking_detail', booking_id=booking.id) }}">marcação #{{ booking.id }} — {{ booking.client_name }}</a></p>
+        {% endfor %}
+      </section>
+    {% endif %}
+
+    {% if calendar_view == 'day' %}
+      {% for lane in calendar_day.lanes %}
+        <section class="admin-calendar-lane" aria-labelledby="calendar-salon-{{ lane.salon.id }}">
+          <h2 id="calendar-salon-{{ lane.salon.id }}">{{ lane.salon.name }}</h2>
+          {% for block in lane.blocks %}<a class="admin-calendar-block" data-calendar-block data-edit-url="{{ url_for('admin.calendar_block_edit',block_id=block.id) }}" data-delete-url="{{ url_for('admin.calendar_block_delete',block_id=block.id) }}" data-sync-url="{{ url_for('admin.calendar_block_sync',block_id=block.id) }}" data-new-url="{{ url_for('admin.calendar_block_new',salon_id=block.salon_id,date=block.starts_at.date().isoformat(),start_time=block.starts_at.strftime('%H:%M'),end_time=block.ends_at.strftime('%H:%M')) }}" data-has-group="{{ 'true' if block.recurrence_group else 'false' }}" data-summary="{{ block.salon.name }} · {{ block|block_interval_label }} · {{ block.reason or 'Sem motivo' }} · Outlook: {{ block.sync_status }}" href="{{ url_for('admin.calendar_block_edit', block_id=block.id) }}">🚫 {{ block|block_interval_label }} · {{ block.reason or '' }} · Outlook: {{ {'synced':'Sincronizado','pending':'Pendente','failed':'Falhou','not_configured':'Não configurado','delete_failed':'Falhou'}[block.sync_status] if block.sync_status else 'Pendente' }}</a>{% endfor %}
+          <div class="admin-day-timeline" data-current-day="{{ 'true' if selected_date == today else 'false' }}" data-calendar-start="09:00" data-calendar-end="19:00">
+            <div class="admin-time-slots" aria-hidden="true">
+              {% for slot in calendar_day.slots %}<div class="admin-time-slot"><time>{{ slot.strftime("%H:%M") }}</time></div>{% endfor %}
+              <time class="admin-calendar-end-time">19:00</time>
+            </div>
+            <div class="admin-calendar-actions-layer">
+              {% for slot in calendar_day.slots %}
+                {% if loop.index0 not in lane.occupied_slots %}
+                  <a class="admin-empty-slot-action" data-calendar-empty data-date="{{ selected_date.isoformat() }}" data-time="{{ slot.strftime('%H:%M') }}" data-end-time="{{ (datetime.combine(selected_date, slot) + timedelta(minutes=15)).strftime('%H:%M') if false else '' }}" data-salon-id="{{ lane.salon.id }}" style="--start-minute: {{ loop.index0 * 15 }}" href="{{ url_for('admin.booking_new', date=selected_date.isoformat(), time=slot.strftime('%H:%M'), salon_id=lane.salon.id) }}" aria-label="Ações em {{ lane.salon.name }} a {{ slot.strftime('%H:%M') }}">+</a>
+                {% endif %}
+              {% endfor %}
+            </div>
+            <div class="admin-calendar-events-layer">
+              {% for event in lane.events %}
+                <a class="admin-calendar-event admin-calendar-event-{{ event.color }} is-{{ event.state }}{% if event.outside_habitual_hours %} is-outside-habitual{% endif %}{% if event.outside_opening_hours %} is-outside-opening{% endif %}" data-calendar-booking data-booking-id="{{ event.booking.id }}" data-detail-url="{{ url_for('admin.booking_detail',booking_id=event.booking.id) }}" data-edit-url="{{ url_for('admin.booking_edit',booking_id=event.booking.id) }}" data-cancel-url="{{ url_for('admin.booking_cancel',booking_id=event.booking.id) }}" data-summary="{{ event.booking.client_name }} · {{ event.booking.service.name_pt }} · {{ event.booking.salon.name }} · {{ event.booking.appointment_date.strftime('%d/%m/%Y') }} {{ event.booking.appointment_time.strftime('%H:%M') }}" style="--start-minute: {{ event.start_minutes }}; --duration-minute: {{ event.duration_minutes }}" href="{{ url_for('admin.booking_detail', booking_id=event.booking.id) }}" aria-label="{{ event.booking.appointment_time.strftime('%H:%M') }}, {{ event.booking.client_name }}, {{ event.booking.service.name_pt }}, {{ event.booking.salon.name }}{% if event.outside_opening_hours %}, fora do funcionamento{% elif event.outside_habitual_hours %}, fora das marcações online{% endif %}">
+                  <strong>{{ event.booking.client_name }}</strong><span>{{ event.booking.service.name_pt }}</span><small>{{ event.booking.appointment_time.strftime("%H:%M") }} · {{ event.booking.salon.name }}{% if event.outside_opening_hours %} · Fora do funcionamento{% elif event.outside_habitual_hours %} · Fora das marcações online{% endif %}</small>
+                </a>
+              {% endfor %}
+            </div>
+            {% if calendar_day.current_minute is not none %}<div class="admin-current-time-line" data-current-time-line style="--current-minute: {{ calendar_day.current_minute }}" aria-label="Hora atual"><span>Agora</span></div>{% endif %}
+          </div>
+        </section>
+      {% else %}<p class="admin-empty">Não existem salões configurados.</p>{% endfor %}
+
+    {% elif calendar_view == 'week' %}
+      <div class="admin-week-calendar" aria-label="Semana de {{ calendar_data.start_date.strftime('%d/%m/%Y') }}">
+        {% for day in calendar_data.days %}
+          <section data-calendar-date-action class="admin-week-day{% if day.is_today %} is-today{% endif %}{% if day.is_selected %} is-selected{% endif %}{% if day.is_weekend %} is-weekend{% endif %}" aria-labelledby="week-day-{{ day.date.isoformat() }}"{% if day.is_today %} aria-current="date"{% endif %}>
+            <header>
+              <div><span>{{ day.weekday_name }}</span><h2 id="week-day-{{ day.date.isoformat() }}">{{ day.date.strftime("%d/%m") }}{% if day.is_today %}<span class="sr-only"> — Hoje</span>{% endif %}</h2></div>
+              <span class="admin-count-badge">{{ day.events|length }} marcação{% if day.events|length != 1 %}ões{% endif %}</span>
+            </header>
+            <div class="admin-week-events">
+              {% for block in day.blocks %}<a class="admin-calendar-block" data-calendar-block data-edit-url="{{ url_for('admin.calendar_block_edit',block_id=block.id) }}" data-delete-url="{{ url_for('admin.calendar_block_delete',block_id=block.id) }}" data-sync-url="{{ url_for('admin.calendar_block_sync',block_id=block.id) }}" data-new-url="{{ url_for('admin.calendar_block_new',salon_id=block.salon_id,date=day.date.isoformat()) }}" data-has-group="{{ 'true' if block.recurrence_group else 'false' }}" data-summary="{{ block.salon.name }} · {{ block|block_interval_label }} · {{ block.reason or 'Sem motivo' }} · Outlook: {{ block.sync_status }}" href="{{ url_for('admin.calendar_block_edit', block_id=block.id) }}">🚫 {{ block|block_interval_label }} · {{ block.salon.name }} · Outlook: {{ {'synced':'Sincronizado','pending':'Pendente','failed':'Falhou','not_configured':'Não configurado'}[block.sync_status] if block.sync_status else 'Pendente' }}</a>{% endfor %}
+              {% for event in day.events %}{{ compact_event(event) }}{% else %}<p class="admin-empty-day">Sem marcações</p>{% endfor %}
+            </div>
+            <a class="admin-day-add admin-touch" data-calendar-empty data-date="{{ day.date.isoformat() }}" data-time="" data-salon-id="" href="{{ url_for('admin.booking_new', date=day.date.isoformat()) }}" aria-label="Criar em {{ day.date.strftime('%d/%m/%Y') }}">+ Nova</a>
+          </section>
+        {% endfor %}
+      </div>
+
+    {% else %}
+      <div class="admin-month-weekdays" aria-hidden="true">{% for name in ("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom") %}<span>{{ name }}</span>{% endfor %}</div>
+      <div class="admin-month-calendar" aria-label="Mês {{ selected_date.strftime('%m/%Y') }}">
+        {% for day in calendar_data.days %}
+          <section data-calendar-date-action class="admin-month-day{% if day.is_today %} is-today{% endif %}{% if day.is_selected %} is-selected{% endif %}{% if day.is_weekend %} is-weekend{% endif %}{% if not day.in_selected_month %} is-adjacent-month{% endif %}">
+            <header>
+              <a class="admin-month-day-number" href="{{ url_for('admin.calendar', view='day', date=day.date.isoformat()) }}" aria-label="Abrir dia {{ day.date.strftime('%d/%m/%Y') }}{% if day.is_today %}, hoje{% endif %}"{% if day.is_today %} aria-current="date"{% endif %}>{{ day.date.day }}</a>
+              <a class="admin-month-add" data-calendar-empty data-date="{{ day.date.isoformat() }}" data-time="" data-salon-id="" href="{{ url_for('admin.booking_new', date=day.date.isoformat()) }}" aria-label="Criar em {{ day.date.strftime('%d/%m/%Y') }}">+</a>
+            </header>
+            <span class="admin-month-count">{{ day.events|length }}</span>
+            <div class="admin-month-events">
+              {% for block in day.blocks[:2] %}<a class="admin-calendar-block admin-month-block-indicator" data-calendar-block data-edit-url="{{ url_for('admin.calendar_block_edit',block_id=block.id) }}" data-delete-url="{{ url_for('admin.calendar_block_delete',block_id=block.id) }}" data-sync-url="{{ url_for('admin.calendar_block_sync',block_id=block.id) }}" data-new-url="{{ url_for('admin.calendar_block_new',salon_id=block.salon_id,date=day.date.isoformat()) }}" data-has-group="{{ 'true' if block.recurrence_group else 'false' }}" data-summary="{{ block.salon.name }} · {{ block|block_interval_label }} · {{ block.reason or 'Sem motivo' }} · Outlook: {{ block.sync_status }}" href="{{ url_for('admin.calendar_block_edit',block_id=block.id) }}">{{ block.salon.name }} · {{ block|block_interval_label }}{% if block.reason %} · {{ block.reason }}{% endif %}</a>{% endfor %}{% if day.blocks|length>2 %}<span>+{{ day.blocks|length-2 }} bloqueios</span>{% endif %}
+              {% for event in day.events[:2] %}<a{% if event.outside_opening_hours %} class="is-outside-opening"{% elif event.outside_habitual_hours %} class="is-outside-habitual"{% endif %} href="{{ url_for('admin.booking_detail', booking_id=event.booking.id) }}"><time>{{ event.booking.appointment_time.strftime('%H:%M') }}</time> {{ event.booking.client_name }}{% if event.outside_opening_hours %} ⚠<span class="sr-only"> Fora do horário de funcionamento</span>{% elif event.outside_habitual_hours %} ⚠<span class="sr-only"> Fora do horário de marcações online</span>{% endif %}</a>{% endfor %}
+              {% if day.events|length > 2 %}<span>+{{ day.events|length - 2 }} marcações</span>{% endif %}
+            </div>
+          </section>
+        {% endfor %}
+      </div>
+      {% for day in calendar_data.days %}{% if day.is_selected %}
+        <section class="admin-month-selected-day" aria-labelledby="selected-month-day">
+          <h2 id="selected-month-day">{{ day.weekday_name }}, {{ day.date.strftime('%d/%m/%Y') }}</h2>
+          {% for event in day.events %}{{ compact_event(event) }}{% else %}<p>Sem marcações.</p>{% endfor %}
+        </section>
+      {% endif %}{% endfor %}
+    {% endif %}
+  </div>
+{% endblock %}

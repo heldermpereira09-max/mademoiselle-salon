@@ -83,13 +83,13 @@
         </div>
 
         {% else %}
-        <div class="service-select-grid">
+        <div class="service-select-grid" data-service-list>
           {% for cat in categories %}
           <div class="service-select-category">
             <h3 class="service-select-cat-name">{{ cat.name(lang) }}</h3>
             {% for service in cat.services if service.active %}
             <label class="service-select-item {% if form_data.get('service_id') == service.id|string %}selected{% endif %}">
-              <input type="radio" name="service_id" value="{{ service.id }}"
+              <input type="radio" name="service_id" value="{{ service.id }}" data-service-name="{{ service.name(lang) }}" data-service-duration="{{ service.duration_minutes }}" data-service-price="{{ '%.2f'|format(service.price) }}"
                 {% if form_data.get('service_id') == service.id|string %}checked{% endif %}
                 required />
               <div class="service-select-info">
@@ -101,6 +101,7 @@
           </div>
           {% endfor %}
         </div>
+        <div class="service-compact-summary" data-service-compact-summary hidden tabindex="-1"><span data-service-summary-text></span><button type="button" class="btn btn-outline" data-change-service>{% if lang == 'pt' %}Alterar{% else %}Change{% endif %}</button></div>
         {% endif %}
       </div>
 
@@ -111,6 +112,7 @@
           {% if lang == 'pt' %}Data e Horário{% else %}Date & Time{% endif %}
         </h2>
         <div class="date-time-row">
+          {% if salon.staff_selection_mode == 'manual' %}<div class="form-group"><label for="staff_member_id">{% if lang == 'pt' %}Funcionária{% else %}Staff member{% endif %}</label><select id="staff_member_id" name="staff_member_id" required><option value="">{% if lang == 'pt' %}Selecionar{% else %}Select{% endif %}</option>{% for staff in staff_members %}<option value="{{ staff.id }}" {% if form_data.get('staff_member_id')|int == staff.id %}selected{% endif %}>{{ staff.name }}</option>{% endfor %}</select></div>{% elif salon.staff_selection_mode == 'no_preference' %}<p>{% if lang == 'pt' %}Será selecionada automaticamente uma funcionária disponível.{% else %}An available staff member will be selected automatically.{% endif %}</p>{% endif %}
           <div class="form-group">
             <label for="appointment_date">{% if lang == 'pt' %}Data{% else %}Date{% endif %}</label>
             <input type="date" id="appointment_date" name="appointment_date"
@@ -124,6 +126,23 @@
             </select>
           </div>
         </div>
+        <section id="waitingListPanel" class="waiting-list-panel" hidden role="status" tabindex="-1" aria-live="polite">
+          <div data-availability-message><h3>{% if lang == 'pt' %}A consultar disponibilidade...{% else %}Checking availability...{% endif %}</h3><p>{% if lang == 'pt' %}Estamos a verificar os horários disponíveis.{% else %}We are checking the available times.{% endif %}</p></div>
+          <div data-booking-alternatives hidden><h3>{% if lang == 'pt' %}Horários alternativos disponíveis{% else %}Available alternatives{% endif %}</h3><p>{% if lang == 'pt' %}Algum destes horários serve?{% else %}Would one of these times work?{% endif %}</p><div class="booking-alternatives" data-alternative-buttons></div></div>
+          <hr data-waiting-separator hidden>
+          <div data-waiting-form hidden>
+            <h3>{% if lang == 'pt' %}Preferências da Lista de Espera{% else %}Waiting List preferences{% endif %}</h3>
+            <div class="waiting-list-summary" role="status"><strong>{{ salon.name }}</strong><span data-waiting-service-summary>{% if lang == 'pt' %}Serviço selecionado{% else %}Selected service{% endif %}</span><span data-waiting-date-summary></span>{% if salon.staff_selection_mode == 'manual' %}<span data-waiting-staff-summary>{% if lang == 'pt' %}Sem preferência de funcionária{% else %}No staff preference{% endif %}</span>{% endif %}</div>
+            <input type="hidden" name="service_id" id="waitingServiceId"><input type="hidden" name="client_name" id="waitingClientName"><input type="hidden" name="client_phone" id="waitingClientPhone"><input type="hidden" name="client_email" id="waitingClientEmail"><input type="hidden" name="notes" id="waitingNotes">
+            <fieldset><legend>{% if lang == 'pt' %}Datas aceites{% else %}Accepted dates{% endif %}</legend><label><input type="radio" name="date_preference" value="single_date" checked> {% if lang == 'pt' %}Apenas esta data{% else %}This date only{% endif %}</label><label><input type="radio" name="date_preference" value="date_range"> {% if lang == 'pt' %}Entre duas datas{% else %}Between two dates{% endif %}</label><label><input type="radio" name="date_preference" value="until_date"> {% if lang == 'pt' %}Qualquer data até uma data limite{% else %}Any date up to a limit{% endif %}</label><label><input type="radio" name="date_preference" value="weekdays"> {% if lang == 'pt' %}Dias específicos da semana{% else %}Specific days of the week{% endif %}</label></fieldset>
+            <div class="waiting-list-date-fields"><label>{% if lang == 'pt' %}Data inicial{% else %}Start date{% endif %}<input type="date" name="preferred_date" id="waitingDate" min="{{ today }}"></label><label data-waiting-end hidden>{% if lang == 'pt' %}Data final/limite{% else %}End/limit date{% endif %}<input type="date" name="preferred_end_date" min="{{ today }}"></label><fieldset data-waiting-weekdays hidden><legend>{% if lang == 'pt' %}Dias da semana{% else %}Days of the week{% endif %}</legend>{% for value,pt,en in ((0,'Segunda','Monday'),(1,'Terça','Tuesday'),(2,'Quarta','Wednesday'),(3,'Quinta','Thursday'),(4,'Sexta','Friday'),(5,'Sábado','Saturday'),(6,'Domingo','Sunday')) %}<label data-weekday="{{ value }}"><input type="checkbox" name="weekdays" value="{{ value }}"> {{ pt if lang == 'pt' else en }}</label>{% endfor %}<p data-weekdays-changed hidden>{% if lang == 'pt' %}As seleções incompatíveis foram removidas.{% else %}Unavailable day selections were removed.{% endif %}</p></fieldset></div>
+            <fieldset><legend>{% if lang == 'pt' %}Horário preferido{% else %}Preferred time{% endif %}</legend><label><input type="radio" name="time_preference" value="any" checked> {% if lang == 'pt' %}Qualquer horário{% else %}Any time{% endif %}</label><label><input type="radio" name="time_preference" value="morning"> {% if lang == 'pt' %}Manhã{% else %}Morning{% endif %}</label><label><input type="radio" name="time_preference" value="afternoon"> {% if lang == 'pt' %}Tarde{% else %}Afternoon{% endif %}</label><label><input type="radio" name="time_preference" value="custom"> {% if lang == 'pt' %}Intervalo personalizado{% else %}Custom range{% endif %}</label></fieldset><div data-waiting-custom-time hidden><label>{% if lang == 'pt' %}Das{% else %}From{% endif %}<select name="start_time">{% for hour in range(9,19) %}{% for minute in ('00','15','30','45') %}<option>{{ '%02d'|format(hour) }}:{{ minute }}</option>{% endfor %}{% endfor %}</select></label><label>{% if lang == 'pt' %}Até{% else %}To{% endif %}<select name="end_time">{% for hour in range(9,20) %}{% for minute in ('00','15','30','45') %}<option>{{ '%02d'|format(hour) }}:{{ minute }}</option>{% endfor %}{% endfor %}</select></label></div>
+            {% if salon.staff_selection_mode == 'manual' %}<label>{% if lang == 'pt' %}Funcionária preferida{% else %}Preferred staff member{% endif %}<select name="preferred_staff_id" data-waiting-staff><option value="">{% if lang == 'pt' %}Qualquer funcionária{% else %}Any staff member{% endif %}</option>{% for staff in staff_members %}{% if staff.is_active and staff.salon_assignments|selectattr('salon_id','equalto',salon.id)|selectattr('is_active')|list %}<option value="{{ staff.id }}" data-service-ids=",{% for assignment in staff.service_assignments if assignment.is_active %}{{ assignment.service_id }},{% endfor %}">{{ staff.name }}</option>{% endif %}{% endfor %}</select></label>{% else %}<p>{% if lang == 'pt' %}Funcionária: sem preferência.{% else %}Staff: no preference.{% endif %}</p>{% endif %}
+            <fieldset class="compact-contact"><legend>{% if lang == 'pt' %}Como podemos avisar?{% else %}How can we notify you?{% endif %}</legend><p>{% if lang == 'pt' %}Usaremos estes contactos apenas para avisos relacionados com esta marcação ou Lista de Espera.{% else %}We will use these details only for notices about this booking or Waiting List entry.{% endif %}</p><label><input type="checkbox" name="contact_channels" value="whatsapp"> WhatsApp — <span data-contact-phone></span></label><label><input type="checkbox" name="contact_channels" value="email"> Email — <span data-contact-email></span></label><input type="hidden" name="contact_consent" value="yes"><p class="field-error" data-contact-error hidden>{% if lang == 'pt' %}Para podermos avisar quando surgir uma vaga, selecione pelo menos uma forma de contacto.{% else %}To notify you when a slot becomes available, select at least one contact method.{% endif %}</p></fieldset>
+            <label class="required-ack"><input type="checkbox" name="operational_acknowledgement" value="yes" required> {% if lang == 'pt' %}Compreendo que esta entrada é apenas para a Lista de Espera e não constitui uma marcação confirmada.{% else %}I understand that this is only a Waiting List entry and is not a confirmed appointment.{% endif %}</label><p class="field-error" data-ack-error hidden></p>
+            <p>{% if lang == 'pt' %}Entrar na lista não garante uma vaga. A marcação só é criada depois de aceitar uma oferta.{% else %}Joining the list does not guarantee a slot. A booking is created only after you accept an offer.{% endif %}</p><button type="submit" form="waitingListForm" class="btn btn-primary">{% if lang == 'pt' %}Confirmar entrada na Lista de Espera{% else %}Confirm waiting list entry{% endif %}</button>
+          </div>
+        </section>
       </div>
 
       <!-- Step 3: Personal Info -->
@@ -156,6 +175,13 @@
             <textarea id="notes" name="notes" rows="3"
               placeholder="{% if lang == 'pt' %}Alguma observação especial?{% else %}Any special notes?{% endif %}">{{ form_data.get('notes', '') }}</textarea>
           </div>
+          <fieldset class="booking-consents form-group-full" aria-describedby="operational-consent-help">
+            <legend>{% if lang == 'pt' %}Comunicações{% else %}Communications{% endif %}</legend><input type="hidden" name="booking_consent_form_present" value="yes">
+            <p id="operational-consent-help">{% if lang == 'pt' %}Usaremos o telefone ou email indicado apenas para confirmação, alterações, lembretes, cancelamento e acompanhamento desta marcação.{% else %}We will use the phone number or email provided only for confirmations, changes, reminders, cancellations and follow-up regarding this appointment.{% endif %}</p>
+            <label class="marketing-question"><input type="checkbox" name="marketing_consent" value="yes" data-marketing-consent {% if form_data.get('marketing_consent')=='yes' %}checked{% endif %}> {% if lang == 'pt' %}Aceito receber novidades e promoções.{% else %}I agree to receive news and promotions.{% endif %}</label>
+            {% set marketing_values=form_data.getlist('marketing_channels') if form_data.getlist is defined else [] %}<div class="marketing-channels" data-marketing-channels {% if form_data.get('marketing_consent')!='yes' %}hidden{% endif %}><span>{% if lang == 'pt' %}Por onde?{% else %}By which channel?{% endif %}</span><label><input type="checkbox" name="marketing_channels" value="whatsapp" {% if 'whatsapp' in marketing_values %}checked{% endif %}> WhatsApp</label><label><input type="checkbox" name="marketing_channels" value="email" {% if 'email' in marketing_values %}checked{% endif %}> Email</label></div>
+            <a href="{{ url_for('main.privacy') }}" class="privacy-link">{% if lang == 'pt' %}Saiba como usamos os seus dados{% else %}Learn how we use your data{% endif %}</a>
+          </fieldset>
         </div>
       </div>
 
@@ -174,17 +200,27 @@
 
           <p><strong>{% if lang == 'pt' %}Telefone:{% else %}Phone:{% endif %}</strong> <span id="previewPhone">-</span></p>
       </div>
-      <div class="form-submit">
+      <div id="bookingErrorSummary" class="form-error-summary" role="alert" tabindex="-1" hidden></div><div class="form-submit">
         <button type="submit" class="btn btn-primary btn-lg">
           {% if lang == 'pt' %}Confirmar Marcação{% else %}Confirm Booking{% endif %}
         </button>
       </div>
     </form>
+    <form id="waitingListForm" method="post" action="{{ url_for('main.waiting_list_join') }}" novalidate></form>
   </div>
 </section>
 
-<script>
+  <script>
 const lang = "{{ lang }}";
+const bookingI18n = {{ {
+  'selectServiceDate': 'Selecione serviço e data' if lang == 'pt' else 'Select service and date',
+  'loading': 'A carregar...' if lang == 'pt' else 'Loading...',
+  'availabilityError': 'Não foi possível consultar a disponibilidade. Tente novamente.' if lang == 'pt' else 'Could not check availability. Please try again.',
+  'noSlots': 'Nenhum horário disponível' if lang == 'pt' else 'No slots available',
+  'chooseTime': 'Escolha um horário' if lang == 'pt' else 'Choose a time',
+  'reviewErrors': 'Revise os campos assinalados antes de confirmar a marcação.' if lang == 'pt' else 'Review the highlighted fields before confirming your booking.',
+  'selectService': 'Por favor selecione um serviço.' if lang == 'pt' else 'Please select a service.'
+}|tojson }};
 const dateInput = document.getElementById("appointment_date");
 const timeSelect = document.getElementById("appointment_time");
 const serviceInputs = document.querySelectorAll("input[type='radio'][name='service_id']");
@@ -196,21 +232,101 @@ function getSelectedServiceId() {
   return hidden ? hidden.value : null;
 }
 
+const availabilitySearch = {context: null, emptyDates: new Set(), requestId: 0, controller: null, state: 'incomplete'};
+function setAvailabilityState(state, payload = {}) {
+  availabilitySearch.state = state;
+  const panel = document.getElementById("waitingListPanel");
+  const alternativesBox = document.querySelector('[data-booking-alternatives]');
+  const waiting = document.querySelector('[data-waiting-form]');
+  const separator = document.querySelector('[data-waiting-separator]');
+  const consultingMessage = document.querySelector('[data-availability-message]');
+  if (panel) panel.hidden = ['incomplete','availability_found','technical_error'].includes(state);
+  if (alternativesBox) alternativesBox.hidden = !payload.hasAlternatives;
+  if (waiting) waiting.hidden = state !== 'waiting_list_available';
+  if (separator) separator.hidden = !(payload.hasAlternatives && state === 'waiting_list_available');
+  if (consultingMessage) consultingMessage.hidden = state !== 'consulting';
+}
+function beginAvailabilityRequest() {
+  availabilitySearch.controller?.abort();
+  availabilitySearch.controller = new AbortController();
+  const id = ++availabilitySearch.requestId;
+  setAvailabilityState('consulting');
+  return {id, signal: availabilitySearch.controller.signal};
+}
+function currentAvailabilityContext() {
+  return `{{ salon.id }}:${getSelectedServiceId() || ''}:${document.getElementById("staff_member_id")?.value || ''}`;
+}
+function hideAvailabilityHelp() {
+  const panel = document.getElementById("waitingListPanel");
+  const alternatives = document.querySelector('[data-booking-alternatives]');
+  const waitingPanelForm = document.querySelector('[data-waiting-form]');
+  const separator = document.querySelector('[data-waiting-separator]');
+  if (panel) panel.hidden = true;
+  if (alternatives) alternatives.hidden = true;
+  if (waitingPanelForm) waitingPanelForm.hidden = true;
+  if (separator) separator.hidden = true;
+}
+function resetAvailabilitySearch() {
+  availabilitySearch.context = currentAvailabilityContext();
+  availabilitySearch.emptyDates.clear();
+  hideAvailabilityHelp();
+}
+function applyWaitingMinimum(minimumDate) {
+  [document.getElementById("waitingDate"), document.querySelector('[name="preferred_end_date"]')].forEach(field => {
+    if (!field) return;
+    field.min = minimumDate;
+    if (!field.value || field.value < minimumDate) field.value = minimumDate;
+  });
+}
+
 async function loadTimes() {
+  if (!dateInput || !timeSelect) return;
+  filterWaitingStaff();
   const date = dateInput.value;
   const serviceId = getSelectedServiceId();
   timeSelect.innerHTML = "";
   if (!date || !serviceId) {
-    timeSelect.innerHTML = `<option value="">${lang === 'pt' ? 'Selecione serviço e data' : 'Select service and date'}</option>`;
+    const panel = document.getElementById("waitingListPanel");
+    if (panel) panel.hidden = true;
+    timeSelect.innerHTML = `<option value="">${bookingI18n.selectServiceDate}</option>`;
     return;
   }
-  timeSelect.innerHTML = `<option value="">${lang === 'pt' ? 'A carregar...' : 'Loading...'}</option>`;
-  const res = await fetch(`/api/available-times?date=${date}&service_id=${serviceId}`);
-  const slots = await res.json();
+  const requestState = beginAvailabilityRequest();
+  timeSelect.innerHTML = `<option value="">${bookingI18n.loading}</option>`;
+  const waitingPanel = document.getElementById("waitingListPanel");
+  let slots;
+  try {
+    const staffId = document.getElementById("staff_member_id")?.value || "";
+    const staffQuery = staffId ? `&staff_id=${encodeURIComponent(staffId)}` : "";
+    const res = await fetch(`/api/available-times?date=${date}&service_id=${serviceId}${staffQuery}`, {signal: requestState.signal});
+    if (!res.ok) throw new Error(`availability ${res.status}`);
+    slots = await res.json();
+    if (!Array.isArray(slots)) throw new Error("invalid availability response");
+    if (requestState.id !== availabilitySearch.requestId) return;
+  } catch (error) {
+    if (error.name === 'AbortError' || requestState.id !== availabilitySearch.requestId) return;
+    hideAvailabilityHelp();
+    timeSelect.innerHTML = `<option value="">${bookingI18n.availabilityError}</option>`;
+    return;
+  }
   if (slots.length === 0) {
-    timeSelect.innerHTML = `<option value="">${lang === 'pt' ? 'Nenhum horário disponível' : 'No slots available'}</option>`;
+    if (availabilitySearch.context !== currentAvailabilityContext()) resetAvailabilitySearch();
+    availabilitySearch.emptyDates.add(date);
+    const waitingValues = {
+      waitingServiceId: serviceId, waitingDate: date,
+      waitingClientName: document.getElementById("client_name")?.value || "",
+      waitingClientPhone: document.getElementById("client_phone")?.value || "",
+      waitingClientEmail: document.getElementById("client_email")?.value || "",
+      waitingNotes: document.getElementById("notes")?.value || "",
+    };
+    Object.entries(waitingValues).forEach(([id, value]) => {
+      const field = document.getElementById(id); if (field) field.value = value;
+    });
+    timeSelect.innerHTML = `<option value="">${bookingI18n.noSlots}</option>`;
+    await loadNearestAlternatives(date, serviceId, requestState);
   } else {
-    timeSelect.innerHTML = `<option value="">${lang === 'pt' ? 'Escolha um horário' : 'Choose a time'}</option>`;
+    setAvailabilityState('availability_found');
+    timeSelect.innerHTML = `<option value="">${bookingI18n.chooseTime}</option>`;
     slots.forEach(s => {
       const opt = document.createElement("option");
       opt.value = s;
@@ -222,17 +338,180 @@ async function loadTimes() {
   }
 }
 
-dateInput.addEventListener("change", loadTimes);
+async function loadNearestAlternatives(date, serviceId, requestState) {
+  const panel = document.getElementById("waitingListPanel");
+  const alternativesBox = document.querySelector('[data-booking-alternatives]');
+  const buttons = document.querySelector('[data-alternative-buttons]');
+  const separator = document.querySelector('[data-waiting-separator]');
+  const staffId = document.getElementById("staff_member_id")?.value || "";
+  try {
+    const staffQuery = staffId ? `&staff_id=${encodeURIComponent(staffId)}` : "";
+    const response = await fetch(`/api/nearest-available-times?date=${date}&service_id=${serviceId}${staffQuery}`, {signal: requestState.signal});
+    if (!response.ok) throw new Error(`alternatives ${response.status}`);
+    const result = await response.json();
+    if (requestState.id !== availabilitySearch.requestId) return;
+    const alternatives = Array.isArray(result.alternatives) ? result.alternatives : [];
+    if (buttons) {
+      buttons.replaceChildren();
+      alternatives.forEach(alternative => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn btn-outline booking-alternative";
+        button.textContent = `${alternative.date.split('-').reverse().join('/')} · ${alternative.time}`;
+        button.addEventListener("click", async () => {
+          resetAvailabilitySearch();
+          dateInput.value = alternative.date;
+          await loadTimes();
+          if ([...timeSelect.options].some(option => option.value === alternative.time)) {
+            timeSelect.value = alternative.time;
+            updateBookingPreview();
+            timeSelect.focus();
+          }
+        });
+        buttons.appendChild(button);
+      });
+    }
+    const showWaiting = result.blocked ? !result.nearby : (!result.nearby && availabilitySearch.emptyDates.size >= 3);
+    setAvailabilityState(showWaiting ? 'waiting_list_available' : (alternatives.length ? (result.nearby ? 'nearby_alternatives' : 'distant_alternatives') : 'no_availability'), {hasAlternatives: alternatives.length > 0});
+    updateValidWeekdays(result.valid_weekdays || []);
+    applyWaitingMinimum(result.waitlist_min_date || date);
+    if (panel) {
+      panel.hidden = false;
+      panel.focus({preventScroll:true});
+      panel.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block:'nearest'});
+    }
+  } catch (error) {
+    if (error.name === 'AbortError' || requestState.id !== availabilitySearch.requestId) return;
+    hideAvailabilityHelp();
+    timeSelect.innerHTML = `<option value="">${bookingI18n.availabilityError}</option>`;
+  }
+}
+
+function updateValidWeekdays(validWeekdays) {
+  let removed = false;
+  document.querySelectorAll('[data-weekday]').forEach(label => {
+    const checkbox = label.querySelector('input');
+    const valid = validWeekdays.includes(Number(label.dataset.weekday));
+    if (!valid && checkbox.checked) { checkbox.checked = false; removed = true; }
+    label.hidden = !valid; checkbox.disabled = !valid;
+  });
+  const notice = document.querySelector('[data-weekdays-changed]');
+  if (notice) notice.hidden = !removed;
+}
+
+function filterWaitingStaff() {
+  const select = document.querySelector('[data-waiting-staff]');
+  if (!select) return;
+  const serviceId = getSelectedServiceId();
+  [...select.options].forEach((option, index) => {
+    if (index === 0) return;
+    const eligible = option.dataset.serviceIds.includes(`,${serviceId},`);
+    option.hidden = !eligible; option.disabled = !eligible;
+  });
+  if (select.selectedOptions[0]?.disabled) select.value = "";
+}
+
+const waitingFields = document.querySelector('[data-waiting-form]');
+const waitingForm = document.getElementById('waitingListForm');
+if (waitingFields && waitingForm) waitingFields.querySelectorAll('input, select, textarea').forEach(field => field.setAttribute('form', waitingForm.id));
+document.querySelectorAll('[name="date_preference"]').forEach(input => input.addEventListener('change', () => {
+  const selected = document.querySelector('[name="date_preference"]:checked');
+  const endFields = document.querySelector('[data-waiting-end]');
+  const weekdayFields = document.querySelector('[data-waiting-weekdays]');
+  if (!selected) return;
+  if (endFields) endFields.hidden = !['date_range','until_date'].includes(selected.value);
+  if (weekdayFields) weekdayFields.hidden = selected.value !== 'weekdays';
+}));
+document.querySelectorAll('[name="time_preference"]').forEach(input => input.addEventListener('change', () => {
+  const selected = document.querySelector('[name="time_preference"]:checked');
+  const customFields = document.querySelector('[data-waiting-custom-time]');
+  if (selected && customFields) customFields.hidden = selected.value !== 'custom';
+}));
+if (waitingForm) waitingForm.addEventListener('submit', event => {
+  const waitingName = document.getElementById("waitingClientName");
+  const waitingPhone = document.getElementById("waitingClientPhone");
+  const waitingEmail = document.getElementById("waitingClientEmail");
+  const waitingNotes = document.getElementById("waitingNotes");
+  if (waitingName) waitingName.value = document.getElementById("client_name")?.value || "";
+  if (waitingPhone) waitingPhone.value = document.getElementById("client_phone")?.value || "";
+  if (waitingEmail) waitingEmail.value = document.getElementById("client_email")?.value || "";
+  if (waitingNotes) waitingNotes.value = document.getElementById("notes")?.value || "";
+  const channels = [...document.querySelectorAll('[name="contact_channels"]')].filter(field => field.checked);
+  const acknowledgement = document.querySelector('[name="operational_acknowledgement"]');
+  const contactError = document.querySelector('[data-contact-error]');
+  if (contactError) contactError.hidden = channels.length > 0;
+  if (!waitingName?.value.trim() || !waitingPhone?.value.trim() || !channels.length || !acknowledgement?.checked) {
+    event.preventDefault();
+    const invalid = !waitingName?.value.trim() ? document.getElementById('client_name') : !waitingPhone?.value.trim() ? document.getElementById('client_phone') : !channels.length ? document.querySelector('[name="contact_channels"]') : acknowledgement;
+    invalid?.focus(); invalid?.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block:'center'});
+  }
+});
+
+if (dateInput && timeSelect) dateInput.addEventListener("change", loadTimes);
+if (timeSelect) timeSelect.addEventListener("change", () => {
+  if (timeSelect.value) resetAvailabilitySearch();
+});
+const staffSelect = document.getElementById("staff_member_id");
+if (staffSelect) staffSelect.addEventListener("change", () => {
+  resetAvailabilitySearch();
+  if (dateInput?.value) loadTimes();
+});
 serviceInputs.forEach(input => {
   input.addEventListener("change", () => {
+    resetAvailabilitySearch();
     document.querySelectorAll(".service-select-item").forEach(el => el.classList.remove("selected"));
-    input.closest(".service-select-item").classList.add("selected");
-    loadTimes();
+    const serviceItem = input.closest(".service-select-item");
+    if (serviceItem) serviceItem.classList.add("selected");
+    const list = document.querySelector('[data-service-list]');
+    const summary = document.querySelector('[data-service-compact-summary]');
+    const text = document.querySelector('[data-service-summary-text]');
+    if (text) text.textContent = `${input.dataset.serviceName} · ${input.dataset.serviceDuration} min · €${input.dataset.servicePrice}`;
+    if (list) list.hidden = true;
+    if (summary) summary.hidden = false;
+    const next = document.getElementById('staff_member_id') || dateInput;
+    next?.focus({preventScroll:true}); next?.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block:'center'});
+    if (dateInput?.value && timeSelect) loadTimes();
   });
 });
+document.querySelector('[data-change-service]')?.addEventListener('click', () => {
+  document.querySelector('[data-service-list]').hidden = false;
+  document.querySelector('[data-service-compact-summary]').hidden = true;
+  document.querySelector('input[name="service_id"]')?.focus();
+});
+
+const bookingForm = document.getElementById('bookingForm');
+if (bookingForm) bookingForm.addEventListener('submit', event => {
+  const required = [document.querySelector('[name="service_id"]:checked') || document.querySelector('[name="service_id"][type="hidden"]'), document.getElementById('staff_member_id'), dateInput, timeSelect, document.getElementById('client_name'), document.getElementById('client_phone')].filter(Boolean);
+  const invalid = required.find(field => !field.value || !field.checkValidity());
+  const summary = document.getElementById('bookingErrorSummary');
+  if (invalid) {
+    event.preventDefault(); summary.hidden = false;
+    summary.textContent = bookingI18n.reviewErrors;
+    summary.focus({preventScroll:true}); invalid.setAttribute('aria-invalid','true'); invalid.focus({preventScroll:true});
+    invalid.scrollIntoView({behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block:'center'});
+  } else summary.hidden = true;
+});
+['client_phone','client_email'].forEach(id => document.getElementById(id)?.addEventListener('input', event => {
+  const target = document.querySelector(id === 'client_phone' ? '[data-contact-phone]' : '[data-contact-email]');
+  if (target) target.textContent = event.target.value;
+}));
+const marketingConsent = document.querySelector('[data-marketing-consent]');
+const marketingChannels = document.querySelector('[data-marketing-channels]');
+function updateMarketingChannels() {
+  if (!marketingConsent || !marketingChannels) return;
+  marketingChannels.hidden = !marketingConsent.checked;
+  if (!marketingConsent.checked) return;
+  const selected = marketingChannels.querySelector('input:checked');
+  if (selected) return;
+  const phone = document.getElementById('client_phone')?.value.trim();
+  const email = document.getElementById('client_email')?.value.trim();
+  if (phone && !email) marketingChannels.querySelector('[value="whatsapp"]').checked = true;
+  if (email && !phone) marketingChannels.querySelector('[value="email"]').checked = true;
+}
+marketingConsent?.addEventListener('change', updateMarketingChannels);
   
 const today = new Date().toISOString().split("T")[0];
-dateInput.setAttribute("min", today);
+if (dateInput) dateInput.setAttribute("min", today);
 const previewService = document.getElementById("previewService");
 const previewDate = document.getElementById("previewDate");
 const previewTime = document.getElementById("previewTime");
@@ -256,22 +535,22 @@ else if (hiddenService) {
   const preselectedName = document.querySelector(".service-preselected-name");
   if (preselectedName) serviceName = preselectedName.textContent.trim();
 }
-  previewService.textContent = serviceName;
-  if (dateInput.value) {
+  if (previewService) previewService.textContent = serviceName;
+  if (previewDate && dateInput && dateInput.value) {
   const parts = dateInput.value.split("-");
   previewDate.textContent = `${parts[2]}/${parts[1]}/${parts[0]}`;
 } else {
-  previewDate.textContent = "-";
+  if (previewDate) previewDate.textContent = "-";
 }
-  previewTime.textContent = timeSelect.value || "-";
-  previewName.textContent = nameInput.value || "-";
-  previewPhone.textContent = phoneInput.value || "-";
+  if (previewTime) previewTime.textContent = timeSelect?.value || "-";
+  if (previewName) previewName.textContent = nameInput?.value || "-";
+  if (previewPhone) previewPhone.textContent = phoneInput?.value || "-";
 }
 
-dateInput.addEventListener("change", updateBookingPreview);
-timeSelect.addEventListener("change", updateBookingPreview);
-nameInput.addEventListener("input", updateBookingPreview);
-phoneInput.addEventListener("input", updateBookingPreview);
+if (dateInput) dateInput.addEventListener("change", updateBookingPreview);
+if (timeSelect) timeSelect.addEventListener("change", updateBookingPreview);
+if (nameInput) nameInput.addEventListener("input", updateBookingPreview);
+if (phoneInput) phoneInput.addEventListener("input", updateBookingPreview);
 
 serviceInputs.forEach(input => {
   input.addEventListener("change", updateBookingPreview);
@@ -280,58 +559,13 @@ const customAlert = document.getElementById("customAlert");
 const customAlertMessage = document.getElementById("customAlertMessage");
 const closeAlert = document.getElementById("closeAlert");
 function showAlert(message) {
-    customAlertMessage.textContent = message;
-    customAlert.classList.add("show");
+    if (customAlertMessage) customAlertMessage.textContent = message;
+    if (customAlert) customAlert.classList.add("show");
 }
 
-closeAlert.addEventListener("click", function () {
+if (closeAlert) closeAlert.addEventListener("click", function () {
     customAlert.classList.remove("show");
 });
-const bookingForm = document.querySelector("form");
-
-bookingForm.addEventListener("submit", function (e) {
-    const service = document.querySelector("input[name='service_id']:checked") ||
-                    document.querySelector("input[name='service_id'][type='hidden']");
-    const date = document.getElementById("appointment_date");
-    const time = document.getElementById("appointment_time");
-    const name = document.getElementById("client_name");
-    const phone = document.getElementById("client_phone");
-
-    if (!service) {
-        showAlert(lang === "pt" ? "Por favor selecione um serviço." : "Please select a service.");
-        e.preventDefault();
-        return;
-    }
-
-    if (!date.value) {
-        showAlert(lang === "pt" ? "Por favor selecione uma data." : "Please select a date.");
-        date.focus();
-        e.preventDefault();
-        return;
-    }
-
-    if (!time.value) {
-        showAlert(lang === "pt" ? "Por favor selecione um horário." : "Please select a time.");
-        time.focus();
-        e.preventDefault();
-        return;
-    }
-
-    if (!name.value.trim()) {
-        showAlert(lang === "pt" ? "Por favor introduza o seu nome." : "Please enter your name.");
-        name.focus();
-        e.preventDefault();
-        return;
-    }
-
-    if (!phone.value.trim()) {
-        showAlert(lang === "pt" ? "Por favor introduza o seu número de telefone." : "Please enter your phone number.");
-        phone.focus();
-        e.preventDefault();
-        return;
-    }
-});
-
 document.querySelectorAll(".salon-change-link").forEach(link => {
     link.addEventListener("click", function (e) {
 

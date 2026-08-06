@@ -7,6 +7,7 @@ import pytest
 
 from salon.app import db
 from salon.graph import GraphError
+from salon.whatsapp_service import WhatsAppResult
 from salon.models.models import (
     AdminUser,
     Booking,
@@ -64,6 +65,7 @@ def _create_booking(
         salon=salon,
         service=service,
         service_price=Decimal("25.00"),
+        service_duration_minutes=service.duration_minutes,
         client_name=name,
         client_phone=phone,
         client_email=email,
@@ -260,7 +262,10 @@ def test_booking_edit_get_shows_current_data(app, client):
         booking_id = booking.id
         service_name = service.name_pt
 
-    response = client.get(f"/admin/bookings/{booking_id}/edit")
+    with patch(
+        "salon.admin.routes.send_booking_update_whatsapp"
+    ) as whatsapp_mock:
+        response = client.get(f"/admin/bookings/{booking_id}/edit")
     content = response.get_data(as_text=True)
 
     assert response.status_code == 200
@@ -268,6 +273,7 @@ def test_booking_edit_get_shows_current_data(app, client):
     assert "atual@example.com" in content
     assert service_name in content
     assert appointment_date.isoformat() in content
+    whatsapp_mock.assert_not_called()
 
 
 def test_booking_edit_missing_booking_returns_404(app, client):
@@ -333,20 +339,24 @@ def test_booking_edit_rejects_invalid_date_and_time(app, client):
         booking_id = booking.id
         service_id = service.id
 
-    response = client.post(
-        f"/admin/bookings/{booking_id}/edit",
-        data={
-            "service_id": str(service_id),
-            "appointment_date": "data-invalida",
-            "appointment_time": "hora-invalida",
-            "notes": "",
-        },
-    )
+    with patch(
+        "salon.admin.routes.send_booking_update_whatsapp"
+    ) as whatsapp_mock:
+        response = client.post(
+            f"/admin/bookings/{booking_id}/edit",
+            data={
+                "service_id": str(service_id),
+                "appointment_date": "data-invalida",
+                "appointment_time": "hora-invalida",
+                "notes": "",
+            },
+        )
     content = response.get_data(as_text=True)
 
     assert response.status_code == 200
     assert "Introduza uma data válida." in content
     assert "Introduza uma hora válida." in content
+    whatsapp_mock.assert_not_called()
 
 
 def test_booking_edit_rejects_conflict_with_another_booking(app, client):
@@ -439,6 +449,7 @@ def test_valid_booking_edit_updates_database_graph_and_email(app, client):
         booking_id = booking.id
         new_service_id = new_service.id
 
+    notification_order = []
     with (
         patch(
             "salon.admin.routes.get_calendar_events",
@@ -446,13 +457,21 @@ def test_valid_booking_edit_updates_database_graph_and_email(app, client):
         ) as calendar_mock,
         patch(
             "salon.admin.routes.update_calendar_event",
-            return_value=True,
+            side_effect=lambda **kwargs: notification_order.append("outlook"),
         ) as update_mock,
         patch(
             "salon.admin.routes.send_booking_updated_email",
-            return_value=True,
+            side_effect=lambda **kwargs: notification_order.append("email"),
         ) as email_mock,
+        patch(
+            "salon.admin.routes.send_booking_update_whatsapp",
+            return_value=WhatsAppResult.failure("Meta indisponível"),
+        ) as whatsapp_mock,
     ):
+        whatsapp_mock.side_effect = lambda booking: (
+            notification_order.append("whatsapp")
+            or WhatsAppResult.failure("Meta indisponível")
+        )
         response = client.post(
             f"/admin/bookings/{booking_id}/edit",
             data={
@@ -464,23 +483,23 @@ def test_valid_booking_edit_updates_database_graph_and_email(app, client):
         )
 
     assert response.status_code == 302
-    calendar_mock.assert_called_once_with(
-        appointment_date,
-        exclude_event_id="test-event-id",
-    )
+    calendar_mock.assert_not_called()
     update_mock.assert_called_once()
     assert update_mock.call_args.kwargs["event_id"] == "test-event-id"
     email_mock.assert_called_once()
+    whatsapp_mock.assert_called_once()
+    assert notification_order == ["outlook", "whatsapp", "email"]
 
     with app.app_context():
         booking = db.session.get(Booking, booking_id)
         assert booking.service_id == new_service_id
         assert booking.service_price == Decimal("35.00")
+        assert booking.service_duration_minutes == 45
         assert booking.appointment_time == time(11, 0)
         assert booking.notes == "Nova nota"
 
 
-def test_graph_failure_does_not_update_database(app, client):
+def test_graph_failure_keeps_local_edit_and_records_failed_sync(app, client):
     appointment_date = _next_lagos_booking_date()
     with app.app_context():
         _authenticate(client)
@@ -501,6 +520,12 @@ def test_graph_failure_does_not_update_database(app, client):
             "salon.admin.routes.update_calendar_event",
             side_effect=GraphError("Graph indisponível"),
         ),
+        patch(
+            "salon.admin.routes.send_booking_update_whatsapp"
+        ) as whatsapp_mock,
+        patch(
+            "salon.admin.routes.send_booking_updated_email"
+        ) as email_mock,
     ):
         response = client.post(
             f"/admin/bookings/{booking_id}/edit",
@@ -511,11 +536,12 @@ def test_graph_failure_does_not_update_database(app, client):
             ),
         )
 
-    assert response.status_code == 200
-    assert "não foi alterada" in response.get_data(as_text=True)
+    assert response.status_code == 302
     with app.app_context():
         booking = db.session.get(Booking, booking_id)
-        assert booking.appointment_time == time(9, 0)
+        assert booking.appointment_time == time(11, 0)
+        assert booking.outlook_sync_status == "failed_sync"
+        assert "Graph indisponível" in booking.outlook_sync_error
 
 
 def test_booking_without_email_can_be_edited(app, client):
@@ -573,3 +599,172 @@ def test_booking_list_has_edit_link(app, client):
     assert response.status_code == 200
     assert f"/admin/bookings/{booking_id}/edit" in content
     assert 'data-action="edit"' in content
+
+
+def test_booking_edit_to_outside_hours_requires_confirmation(app, client):
+    appointment_date = _next_lagos_booking_date()
+    outside_date = appointment_date + timedelta(days=5)
+    with app.app_context():
+        _authenticate(client)
+        salon, service = _create_catalog()
+        booking = _create_booking(salon, service, "Cliente Fora", appointment_date)
+        booking_id = booking.id
+        service_id = service.id
+
+    with patch("salon.admin.routes.update_calendar_event") as update_mock:
+        response = client.post(
+            f"/admin/bookings/{booking_id}/edit",
+            data=_valid_edit_data(service_id, outside_date),
+        )
+
+    assert response.status_code == 200
+    content = response.get_data(as_text=True)
+    assert "Confirme a marcação fora do horário habitual." in content
+    assert "fora do horário de funcionamento" in content
+    assert "não está disponível para marcações online" in content
+    update_mock.assert_not_called()
+    with app.app_context():
+        assert db.session.get(Booking, booking_id).appointment_date == appointment_date
+
+
+def test_booking_edit_to_outside_hours_succeeds_after_confirmation(app, client):
+    appointment_date = _next_lagos_booking_date()
+    outside_date = appointment_date + timedelta(days=5)
+    with app.app_context():
+        _authenticate(client)
+        salon, service = _create_catalog()
+        booking = _create_booking(
+            salon, service, "Cliente Fora Confirmada", appointment_date, email=None
+        )
+        booking_id = booking.id
+        service_id = service.id
+        data = _valid_edit_data(service_id, outside_date)
+        data["confirm_outside_habitual"] = "yes"
+
+    with (
+        patch("salon.admin.routes.get_calendar_events", return_value=[]),
+        patch("salon.admin.routes.update_calendar_event") as update_mock,
+        patch(
+            "salon.admin.routes.send_booking_update_whatsapp",
+            return_value=WhatsAppResult.success(200),
+        ),
+    ):
+        response = client.post(f"/admin/bookings/{booking_id}/edit", data=data)
+
+    assert response.status_code == 302
+    update_mock.assert_called_once()
+    with app.app_context():
+        assert db.session.get(Booking, booking_id).appointment_date == outside_date
+
+
+def test_editing_only_notes_on_existing_outside_booking_needs_no_reconfirmation(
+    app, client
+):
+    outside_date = _next_lagos_booking_date() + timedelta(days=5)
+    with app.app_context():
+        _authenticate(client)
+        salon, service = _create_catalog()
+        booking = _create_booking(
+            salon,
+            service,
+            "Cliente Notas Fora",
+            outside_date,
+            email=None,
+        )
+        booking_id = booking.id
+        service_id = service.id
+        data = _valid_edit_data(service_id, outside_date)
+        data["notes"] = "Apenas uma nota nova"
+
+    with (
+        patch("salon.admin.routes.get_calendar_events", return_value=[]),
+        patch("salon.admin.routes.update_calendar_event") as update_mock,
+        patch(
+            "salon.admin.routes.send_booking_update_whatsapp",
+            return_value=WhatsAppResult.success(200),
+        ),
+    ):
+        response = client.post(f"/admin/bookings/{booking_id}/edit", data=data)
+
+    assert response.status_code == 302
+    update_mock.assert_called_once()
+    with app.app_context():
+        assert db.session.get(Booking, booking_id).notes == "Apenas uma nota nova"
+
+
+def test_booking_edit_can_change_salon_with_matching_service(app, client):
+    appointment_date = _next_lagos_booking_date()
+    with app.app_context():
+        _authenticate(client)
+        lagos, service = _create_catalog()
+        booking = _create_booking(lagos, service, "Cliente Muda Salão", appointment_date)
+        praia = Salon(name="Praia da Luz", slug="praia-da-luz")
+        category = ServiceCategory(
+            salon=praia, name_pt="Massagem", name_en="Massage"
+        )
+        praia_service = Service(
+            category=category,
+            name_pt="Massagem Praia",
+            name_en="Beach Massage",
+            duration_minutes=30,
+            price=30,
+            active=True,
+        )
+        db.session.add_all([praia, category, praia_service])
+        db.session.commit()
+        booking_id = booking.id
+        praia_id = praia.id
+        praia_service_id = praia_service.id
+
+    with (
+        patch("salon.admin.routes.get_calendar_events", return_value=[]),
+        patch("salon.admin.routes.update_calendar_event") as update_mock,
+        patch(
+            "salon.admin.routes.send_booking_update_whatsapp",
+            return_value=WhatsAppResult.success(200),
+        ),
+    ):
+        response = client.post(
+            f"/admin/bookings/{booking_id}/edit",
+            data={
+                "salon_id": str(praia_id),
+                "service_id": str(praia_service_id),
+                "appointment_date": appointment_date.isoformat(),
+                "appointment_time": "10:00",
+                "notes": "Mudança de salão",
+                "confirm_outside_habitual": "yes",
+            },
+        )
+
+    assert response.status_code == 302
+    assert update_mock.call_args.kwargs["salon_name"] == "Praia da Luz"
+    with app.app_context():
+        changed = db.session.get(Booking, booking_id)
+        assert changed.salon_id == praia_id
+        assert changed.service_id == praia_service_id
+
+
+def test_failed_outlook_sync_can_be_retried(app, client):
+    appointment_date = _next_lagos_booking_date()
+    with app.app_context():
+        _authenticate(client)
+        salon, service = _create_catalog()
+        booking = _create_booking(
+            salon, service, "Cliente Retry", appointment_date,
+            outlook_event_id=None,
+        )
+        booking.outlook_sync_status = "failed_sync"
+        booking.outlook_sync_error = "offline"
+        db.session.commit()
+        booking_id = booking.id
+
+    with patch("salon.admin.routes.create_calendar_event", return_value="retry-event") as create_mock:
+        response = client.post(f"/admin/bookings/{booking_id}/resync-outlook")
+
+    assert response.status_code == 302
+    create_mock.assert_called_once()
+    with app.app_context():
+        retried = db.session.get(Booking, booking_id)
+        assert retried.outlook_event_id == "retry-event"
+        assert retried.outlook_sync_status == "synced"
+        assert retried.outlook_sync_error is None

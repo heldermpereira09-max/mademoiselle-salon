@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block title %}Cancelar marcação — Mademoiselle{% endblock %}{% block content %}
+<section class="section"><div class="container"><article class="success-card booking-cancel-card">
+{% if state == 'valid' %}<h1>Cancelar marcação</h1><p>Confirme os dados antes de continuar.</p><div class="booking-summary"><div class="summary-row"><span class="summary-label">Salão</span><span>{{ booking.salon.name }}</span></div><div class="summary-row"><span class="summary-label">Serviço</span><span>{{ booking.service.name(session.get('lang','pt')) }}</span></div><div class="summary-row"><span class="summary-label">Data</span><span>{{ booking.appointment_date.strftime('%d/%m/%Y') }}</span></div><div class="summary-row"><span class="summary-label">Hora</span><span>{{ booking.appointment_time.strftime('%H:%M') }}</span></div><div class="summary-row"><span class="summary-label">Duração</span><span>{{ booking.service_duration_minutes }} min</span></div><div class="summary-row"><span class="summary-label">Cliente</span><span>{{ booking.client_name }}</span></div></div><form method="post"><button class="btn btn-primary" type="submit">Cancelar marcação</button> <a class="btn btn-outline" href="{{ url_for('main.index') }}">Voltar</a></form>
+{% elif state == 'cancelled' %}<h1>Marcação cancelada</h1><p>A sua marcação foi cancelada com sucesso.</p><a class="btn btn-primary" href="{{ url_for('main.index') }}">Voltar ao início</a>
+{% elif state == 'expired' %}<h1>Link expirado</h1><p>Este link de cancelamento expirou. Contacte o salão para obter ajuda.</p>
+{% elif state == 'used' %}<h1>Link já utilizado</h1><p>Esta marcação já foi cancelada ou o link já foi utilizado.</p>
+{% elif state == 'inactive' %}<h1>Cancelamento indisponível</h1><p>Apenas marcações futuras e ativas podem ser canceladas.</p>
+{% elif state == 'rate_limited' %}<h1>Demasiadas tentativas</h1><p>Aguarde um minuto antes de tentar novamente.</p>
+{% elif state == 'outlook_error' %}<h1>Não foi possível cancelar</h1><p>A marcação não foi alterada. Tente novamente dentro de instantes.</p>
+{% elif state == 'disabled' %}<h1>Cancelamento indisponível</h1>
+{% else %}<h1>Link inválido</h1><p>Não foi possível validar este link de cancelamento.</p>{% endif %}
+</article></div></section>{% endblock %}

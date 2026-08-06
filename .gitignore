@@ -53,7 +53,8 @@ Thumbs.db
 .local/
 
 # Environment
-.env
+.env*
+!.env.example
 
 # Local databases
 instance/*.db

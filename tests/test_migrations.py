@@ -40,14 +40,19 @@ def test_crm_migration_backfills_without_losing_bookings(tmp_path):
                 "VALUES (1, 'Legacy Salon', 'legacy-salon')"
             ))
             connection.execute(sa.text(
+                "INSERT INTO salons (id, name, slug) VALUES "
+                "(2, 'Lagos', 'lagos'), (3, 'Praia da Luz', 'praia-da-luz')"
+            ))
+            connection.execute(sa.text(
                 "INSERT INTO service_categories "
                 "(id, salon_id, name_pt, name_en) "
                 "VALUES (1, 1, 'Categoria', 'Category')"
             ))
             connection.execute(sa.text(
                 "INSERT INTO services "
-                "(id, name_pt, name_en, price, category_id, active) "
-                "VALUES (1, 'Serviço', 'Service', 42.75, 1, 1)"
+                "(id, name_pt, name_en, duration_minutes, price, "
+                "category_id, active) "
+                "VALUES (1, 'Serviço', 'Service', 45, 42.75, 1, 1)"
             ))
             connection.execute(
                 sa.text(
@@ -75,6 +80,19 @@ def test_crm_migration_backfills_without_losing_bookings(tmp_path):
             count = connection.execute(sa.text(
                 "SELECT COUNT(*) FROM bookings"
             )).scalar_one()
+            opening_count = connection.execute(sa.text(
+                "SELECT COUNT(*) FROM salon_schedule_periods "
+                "WHERE schedule_type = 'opening'"
+            )).scalar_one()
+            online_count = connection.execute(sa.text(
+                "SELECT COUNT(*) FROM salon_schedule_periods "
+                "WHERE schedule_type = 'online_booking'"
+            )).scalar_one()
+            lagos_tuesday = connection.execute(sa.text(
+                "SELECT start_time, end_time FROM salon_schedule_periods "
+                "WHERE salon_id = 2 AND weekday = 1 "
+                "AND schedule_type = 'online_booking'"
+            )).mappings().one()
 
         assert count == 1
         for field in (
@@ -87,6 +105,63 @@ def test_crm_migration_backfills_without_losing_bookings(tmp_path):
         ):
             assert booking[field] == legacy_booking[field]
         assert Decimal(str(booking["service_price"])) == Decimal("42.75")
+        assert booking["service_duration_minutes"] == 45
         assert booking["customer_id"] == customer["id"]
         assert customer["total_bookings"] == 1
         assert Decimal(str(customer["total_spent"])) == Decimal("42.75")
+        assert customer["search_name"] == "legacy client"
+        assert opening_count == 15
+        assert online_count == 9
+        assert str(lagos_tuesday["start_time"]).startswith("09:00")
+        assert str(lagos_tuesday["end_time"]).startswith("13:00")
+
+        inspector = sa.inspect(engine)
+        category_columns = {column["name"] for column in inspector.get_columns("service_categories")}
+        service_columns = {column["name"] for column in inspector.get_columns("services")}
+        assert {"is_active", "created_at", "updated_at"} <= category_columns
+        assert {"display_order", "created_at", "updated_at"} <= service_columns
+        admin_columns = {column["name"] for column in inspector.get_columns("admin_users")}
+        assert {"role", "language", "permissions_json", "staff_member_id", "primary_salon_id", "last_login_at"} <= admin_columns
+        consent_columns = {column["name"] for column in inspector.get_columns("customer_consents")}
+        assert {"status", "ip_address", "user_agent", "reason"} <= consent_columns
+        assert "communication_preference_tokens" in inspector.get_table_names()
+
+        command.downgrade(config, "20260804_25")
+        inspector = sa.inspect(engine)
+        assert "communication_preference_tokens" not in inspector.get_table_names()
+        assert "status" not in {column["name"] for column in inspector.get_columns("customer_consents")}
+        command.upgrade(config, "head")
+
+        command.downgrade(config, "20260730_10")
+        inspector = sa.inspect(engine)
+        admin_columns = {column["name"] for column in inspector.get_columns("admin_users")}
+        assert "role" not in admin_columns
+        command.upgrade(config, "head")
+
+        command.downgrade(config, "20260729_09")
+        inspector = sa.inspect(engine)
+        category_columns = {column["name"] for column in inspector.get_columns("service_categories")}
+        service_columns = {column["name"] for column in inspector.get_columns("services")}
+        assert "is_active" not in category_columns
+        assert "display_order" not in service_columns
+
+        command.upgrade(config, "head")
+        inspector = sa.inspect(engine)
+        assert "is_active" in {column["name"] for column in inspector.get_columns("service_categories")}
+        assert "display_order" in {column["name"] for column in inspector.get_columns("services")}
+
+        command.downgrade(config, "20260729_08")
+        inspector = sa.inspect(engine)
+        assert "staff_members" not in inspector.get_table_names()
+        assert "staff_salon_assignments" not in inspector.get_table_names()
+        assert "staff_service_assignments" not in inspector.get_table_names()
+        assert "salon_schedule_periods" in inspector.get_table_names()
+
+        command.upgrade(config, "head")
+        inspector = sa.inspect(engine)
+        assert "staff_members" in inspector.get_table_names()
+        with engine.connect() as connection:
+            preserved_count = connection.execute(
+                sa.text("SELECT COUNT(*) FROM bookings WHERE id = 1")
+            ).scalar_one()
+        assert preserved_count == 1

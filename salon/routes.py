@@ -1,69 +1,190 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session, jsonify
+from flask import Blueprint, render_template, request, redirect, url_for, flash, session, jsonify, current_app, abort
 from email.message import EmailMessage
 import os
 import smtplib
 from .app import db
 from .graph import (
     GraphError,
-    create_calendar_event,
-    get_calendar_events,
-    send_confirmation_email,
+    get_calendar_events,  # Compatibility seam for tests/extensions; never used for availability.
 )
-from .models.models import Salon, ServiceCategory, Service, Booking
-from .customer_service import record_customer_booking, resolve_customer
-from datetime import datetime, date, timedelta
+from .models.models import Customer, Salon, ServiceCategory, Service, Booking, StaffMember, StaffSalonAssignment, StaffServiceAssignment
+from .staff_availability import choose_staff, salon_block_conflict, staff_service_duration, validate_staff_assignment
+from .booking_workflow import create_booking
+from .customer_service import normalize_phone
+from .email_policy import is_test_email_address
+from .public_contact import PUBLIC_CONTACT, salon_map_urls
+from .waiting_list_service import accept_offer, create_entry
+from .booking_cancellation import (
+    audit as cancellation_audit, cancel_booking_by_token, cancellation_url,
+    find_booking_by_token, rate_limited, token_state,
+)
+from .opening_hours_service import ONLINE_BOOKING, formatted_schedule, get_schedule_windows
+from .models.models import SalonSchedulePeriod
+from .availability_service import available_slots_for_date, find_nearest_available_slots, full_day_block_covering
+from .block_intervals import full_day_last_inclusive_date
+from .consent_policy import consent_choices, validate_booking_consents
+from .communication_preferences import (
+    available_channels, consume_rate_limit, find_preference_token,
+    preference_states, save_preferences,
+)
+from datetime import datetime, date, time, timedelta
 from zoneinfo import ZoneInfo
 
 main = Blueprint("main", __name__)
 
+@main.route("/communication-preferences/<token>", methods=["GET", "POST"])
+def communication_preferences(token):
+    preference_token, state = find_preference_token(token)
+    salon = Salon.query.first()
+    if state != "valid":
+        return render_template("communication_preferences.html", state=state, salon=salon), 410 if state == "expired" else 404
+    if not consume_rate_limit(preference_token):
+        return render_template("communication_preferences.html", state="rate_limited", salon=salon), 429
+    customer = preference_token.customer
+    language = customer.preferred_language if customer.preferred_language in ("pt", "en") else get_lang()
+    channels = available_channels(customer)
+    saved = False
+    if request.method == "POST":
+        save_preferences(
+            preference_token,
+            {"whatsapp": request.form.get("marketing_whatsapp") == "yes",
+             "email": request.form.get("marketing_email") == "yes"},
+            ip_address=request.remote_addr,
+            user_agent=request.user_agent.string,
+        )
+        saved = True
+    return render_template(
+        "communication_preferences.html", state="valid", customer=customer,
+        channels=channels, preferences=preference_states(customer), saved=saved,
+        lang=language, token=token, salon=salon,
+    )
 
-BOOKING_WINDOWS = {
-    "lagos": {
-        1: [("09:00", "13:00")],
-        2: [("14:00", "19:00")],
-        3: [("09:00", "13:00")],
-        4: [("09:00", "13:00")],
-    },
-    "praia-da-luz": {
-        0: [("09:00", "19:00")],
-        1: [("14:00", "19:00")],
-        2: [("09:00", "13:00")],
-        3: [("14:00", "19:00")],
-        4: [("14:00", "19:00")],
-    },
-}
+
+@main.route("/booking/cancel/<token>", methods=["GET", "POST"])
+def booking_cancel_public(token):
+    if not current_app.config.get("BOOKING_CANCEL_ENABLED", False):
+        return render_template("booking_cancel.html", state="disabled", salon=Salon.query.first()), 404
+    ip = request.remote_addr
+    if rate_limited(ip):
+        cancellation_audit("booking_cancellation_rate_limited", "denied", ip=ip)
+        db.session.commit()
+        return render_template("booking_cancel.html", state="rate_limited", salon=Salon.query.first()), 429
+    booking = find_booking_by_token(token)
+    state = token_state(booking)
+    if request.method == "GET":
+        cancellation_audit(
+            "booking_cancellation_viewed" if state == "valid" else
+            "booking_cancellation_reused" if state == "used" else
+            "booking_cancellation_expired" if state == "expired" else
+            "booking_cancellation_invalid",
+            "success" if state == "valid" else "denied", booking, ip,
+        )
+        db.session.commit()
+        return render_template("booking_cancel.html", booking=booking if state == "valid" else None, state=state, token=token, salon=booking.salon if booking else Salon.query.first())
+    try:
+        result = cancel_booking_by_token(
+            token, ip=ip, user_agent=request.user_agent.string)
+    except GraphError:
+        current_app.logger.exception("Falha Outlook no cancelamento público")
+        return render_template("booking_cancel.html", booking=booking, state="outlook_error", token=token, salon=booking.salon if booking else Salon.query.first()), 503
+    except ValueError as error:
+        return render_template("booking_cancel.html", state=str(error), salon=booking.salon if booking else Salon.query.first()), 409
+    return render_template("booking_cancel.html", booking=result.booking, state="cancelled", salon=result.booking.salon)
+
+
+@main.route("/waiting-list", methods=["POST"])
+def waiting_list_join():
+    salon = get_selected_salon()
+    service = db.session.get(Service, request.form.get("service_id", type=int))
+    if not salon or not service or service.category.salon_id != salon.id:
+        return ("Pedido inválido.", 400)
+    try:
+        today = datetime.now(ZoneInfo("Europe/Lisbon")).date()
+        max_days = current_app.config.get("WAITING_LIST_MAX_DAYS", 30)
+        maximum = today + timedelta(days=max_days)
+        mode = request.form.get("date_preference", "single_date")
+        if mode not in ("single_date", "date_range", "until_date", "weekdays"):
+            raise ValueError("Preferência de data inválida.")
+        start_date = datetime.strptime(request.form.get("preferred_date", ""), "%Y-%m-%d").date() if request.form.get("preferred_date") else today
+        end_date = datetime.strptime(request.form.get("preferred_end_date", ""), "%Y-%m-%d").date() if request.form.get("preferred_end_date") else start_date
+        if mode == "until_date": start_date, end_date = today, end_date
+        if start_date < today or end_date < start_date or end_date > maximum:
+            raise ValueError(f"Escolha datas entre hoje e os próximos {max_days} dias.")
+        time_mode = request.form.get("time_preference", "any")
+        time_ranges = {"any":(None,None),"morning":(time(9),time(13)),"afternoon":(time(13),time(19))}
+        if time_mode == "custom":
+            start_time = datetime.strptime(request.form.get("start_time", ""), "%H:%M").time()
+            end_time = datetime.strptime(request.form.get("end_time", ""), "%H:%M").time()
+            if start_time >= end_time or start_time.minute % 15 or end_time.minute % 15:
+                raise ValueError("O intervalo deve usar quartos de hora e terminar depois de começar.")
+        elif time_mode in time_ranges:
+            start_time,end_time=time_ranges[time_mode]
+        else: raise ValueError("Preferência de horário inválida.")
+        days=[]
+        valid_weekdays={row[0] for row in db.session.query(SalonSchedulePeriod.weekday).filter_by(
+            salon_id=salon.id,schedule_type=ONLINE_BOOKING,is_active=True).distinct().all()}
+        if mode == "weekdays":
+            weekdays=sorted(set(request.form.getlist("weekdays",type=int)))
+            if not weekdays or any(value not in range(7) for value in weekdays): raise ValueError("Escolha pelo menos um dia da semana.")
+            if valid_weekdays and any(value not in valid_weekdays for value in weekdays):
+                raise ValueError("Escolha apenas dias com marcações online disponíveis.")
+            days=[{"preferred_date":None,"weekday":value} for value in weekdays]
+        else:
+            cursor=start_date
+            while cursor<=end_date:
+                days.append({"preferred_date":cursor,"weekday":cursor.weekday()});cursor+=timedelta(days=1)
+        preferences=[{**item,"start_time":start_time,"end_time":end_time,"any_time":time_mode=="any"} for item in days]
+        preferred_staff=None
+        staff_id=request.form.get("preferred_staff_id",type=int)
+        if salon.staff_selection_mode == "manual" and staff_id:
+            preferred_staff=StaffMember.query.filter_by(id=staff_id,is_active=True).first()
+            eligible=(preferred_staff and StaffSalonAssignment.query.filter_by(staff_member_id=staff_id,salon_id=salon.id,is_active=True).first() and StaffServiceAssignment.query.filter_by(staff_member_id=staff_id,service_id=service.id,is_active=True).first())
+            if not eligible: raise ValueError("A funcionária escolhida não está disponível para este serviço.")
+        if request.form.get("operational_acknowledgement") != "yes": raise ValueError("Confirme que a lista de espera não constitui uma marcação.")
+        channels=set(request.form.getlist("contact_channels"))
+        if not channels and request.form.get("contact_channel"):
+            channels={request.form.get("contact_channel")}
+        if not channels or not channels <= {"whatsapp","email"}:
+            raise ValueError("Para podermos avisar quando surgir uma vaga, selecione pelo menos uma forma de contacto.")
+        phone=normalize_phone(request.form.get("client_phone", ""))
+        email=request.form.get("client_email", "").strip()
+        if "whatsapp" in channels and not phone: raise ValueError("O WhatsApp exige um telefone válido.")
+        if "email" in channels and not (email and "@" in email and "." in email.rsplit("@",1)[-1]):
+            raise ValueError("O email exige um endereço válido.")
+        entry = create_entry(
+            salon=salon, service=service, name=request.form.get("client_name", ""),
+            phone=request.form.get("client_phone", ""), email=request.form.get("client_email", ""),
+            language=get_lang(), contact_consent=request.form.get("contact_consent") == "yes",
+            notes=request.form.get("notes", ""), preferences=preferences,
+            preferred_staff=preferred_staff,valid_until=end_date,
+            contact_channel="both" if len(channels)==2 else next(iter(channels)),preference_mode=mode,
+            update_existing=request.form.get("duplicate_action") == "update",
+        )
+    except (ValueError, KeyError) as error:
+        flash(str(error), "danger")
+        return redirect(url_for("main.book", service_id=service.id))
+    if getattr(entry,"was_duplicate",False):
+        return render_template("waiting_list_confirmation.html",entry=entry,duplicate=True,salon=salon,lang=get_lang()),409
+    return render_template("waiting_list_confirmation.html",entry=entry,duplicate=False,updated=getattr(entry,"was_updated",False),salon=salon,lang=get_lang())
+
+
+@main.route("/waiting-list/accept/<token>", methods=["GET", "POST"])
+def waiting_list_accept(token):
+    if request.method == "GET":
+        return render_template("waiting_list_accept.html", token=token)
+    try:
+        booking = accept_offer(token)
+    except ValueError as error:
+        return render_template("waiting_list_accept.html", error=str(error), token=token), 409
+    return redirect(url_for("main.booking_success", public_token=getattr(booking, "public_booking_token", "")))
 
 
 def get_booking_windows(salon_slug, appointment_date):
-    """Períodos permitidos apenas para as marcações online."""
-
-    configured = BOOKING_WINDOWS.get(
-        salon_slug,
-        {},
-    ).get(
-        appointment_date.weekday(),
-        [],
-    )
-
-    windows = []
-
-    for start_text, end_text in configured:
-        start_time = datetime.strptime(
-            start_text,
-            "%H:%M",
-        ).time()
-
-        end_time = datetime.strptime(
-            end_text,
-            "%H:%M",
-        ).time()
-
-        windows.append((
-            datetime.combine(appointment_date, start_time),
-            datetime.combine(appointment_date, end_time),
-        ))
-
-    return windows
+    """Períodos configurados para marcações online."""
+    salon = Salon.query.filter_by(slug=salon_slug, is_active=True).first()
+    if salon is None or not salon.online_booking_enabled:
+        return []
+    return get_schedule_windows(salon, appointment_date, ONLINE_BOOKING)
 
 
 def get_lang():
@@ -76,7 +197,7 @@ def get_selected_salon():
     if not slug:
         return None
 
-    return Salon.query.filter_by(slug=slug).first()
+    return Salon.query.filter_by(slug=slug, is_active=True).first()
 
 
 def send_feedback_email(
@@ -200,8 +321,11 @@ def set_lang(lang):
 
 @main.route("/set-salon/<slug>")
 def set_salon(slug):
-    salon = Salon.query.filter_by(slug=slug).first_or_404()
+    salon = Salon.query.filter_by(slug=slug, is_active=True).first_or_404()
     session["salon_slug"] = salon.slug
+
+    if request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return jsonify({"success": True, "salon_slug": salon.slug})
 
     next_page = request.args.get("next")
 
@@ -212,7 +336,7 @@ def set_salon(slug):
 
 @main.route("/welcome", methods=["GET", "POST"])
 def welcome():
-    salons = Salon.query.order_by(Salon.name).all()
+    salons = Salon.query.filter_by(is_active=True).order_by(Salon.name).all()
 
     if request.method == "POST":
         lang = request.form.get("lang")
@@ -226,7 +350,7 @@ def welcome():
                 lang="pt",
             )
 
-        salon = Salon.query.filter_by(slug=salon_slug).first()
+        salon = Salon.query.filter_by(slug=salon_slug, is_active=True).first()
 
         if not salon:
             flash(
@@ -261,12 +385,12 @@ def index():
     if not salon or lang not in ["pt", "en"]:
         return redirect(url_for("main.welcome"))
 
-    salons = Salon.query.order_by(Salon.name).all()
+    salons = Salon.query.filter_by(is_active=True).order_by(Salon.name).all()
 
     categories = (
         ServiceCategory.query
-        .filter_by(salon_id=salon.id)
-        .order_by(ServiceCategory.display_order)
+        .filter_by(salon_id=salon.id, is_active=True)
+        .order_by(ServiceCategory.display_order, ServiceCategory.id)
         .all()
     )
 
@@ -291,12 +415,12 @@ def services():
             )
         )
 
-    salons = Salon.query.order_by(Salon.name).all()
+    salons = Salon.query.filter_by(is_active=True).order_by(Salon.name).all()
 
     categories = (
         ServiceCategory.query
-        .filter_by(salon_id=salon.id)
-        .order_by(ServiceCategory.display_order)
+        .filter_by(salon_id=salon.id, is_active=True)
+        .order_by(ServiceCategory.display_order, ServiceCategory.id)
         .all()
     )
 
@@ -323,8 +447,8 @@ def book():
 
     categories = (
         ServiceCategory.query
-        .filter_by(salon_id=salon.id)
-        .order_by(ServiceCategory.display_order)
+        .filter_by(salon_id=salon.id, is_active=True)
+        .order_by(ServiceCategory.display_order, ServiceCategory.id)
         .all()
     )
 
@@ -338,7 +462,9 @@ def book():
             .join(ServiceCategory)
             .filter(
                 Service.id == service_id,
-                ServiceCategory.salon_id == salon.id
+                ServiceCategory.salon_id == salon.id,
+                ServiceCategory.is_active.is_(True),
+                Service.active.is_(True),
             )
             .first()
         )
@@ -347,6 +473,13 @@ def book():
 
         client_name = request.form.get("client_name", "").strip()
         client_email = request.form.get("client_email", "").strip()
+        if client_email and is_test_email_address(client_email) and not current_app.config.get("TESTING"):
+            flash(
+                "Aviso: este é um endereço de email de teste; não será enviado qualquer email."
+                if get_lang() == "pt"
+                else "Warning: this is a test email address; no email will be sent.",
+                "warning",
+            )
         client_phone = request.form.get("client_phone", "").strip()
 
         service_id = request.form.get("service_id", type=int)
@@ -363,6 +496,7 @@ def book():
             .filter(
                 Service.id == service_id,
                 ServiceCategory.salon_id == salon.id,
+                ServiceCategory.is_active.is_(True),
                 Service.active.is_(True),
             )
             .first()
@@ -375,6 +509,34 @@ def book():
 
         if not client_phone:
             errors.append("Phone is required.")
+        elif not normalize_phone(client_phone):
+            errors.append(
+                "Introduza um telefone válido."
+                if lang == "pt"
+                else "Please enter a valid phone number."
+            )
+
+        email_valid=bool(client_email and "@" in client_email and "." in client_email.rsplit("@",1)[-1])
+        marketing_enabled=request.form.get("marketing_consent")=="yes"
+        marketing_channels=set(request.form.getlist("marketing_channels")) if marketing_enabled else set()
+        if marketing_enabled and not marketing_channels:
+            if normalize_phone(client_phone) and not email_valid: marketing_channels={"whatsapp"}
+            elif email_valid and not normalize_phone(client_phone): marketing_channels={"email"}
+        booking_consent_choices={
+            "whatsapp":"granted",
+            "email":"granted" if email_valid else "denied",
+            "marketing_whatsapp":"granted" if "whatsapp" in marketing_channels else "denied",
+            "marketing_email":"granted" if "email" in marketing_channels else "denied",
+            # Follow-up, including a review request, is part of operational contact.
+            "review":"granted",
+        }
+        operational_channels = None
+        if request.form.get("booking_consent_form_present") == "yes":
+            # A public phone/email match is not authenticated identity.
+            consent_errors, effective = validate_booking_consents(None, booking_consent_choices,
+                phone=normalize_phone(client_phone), email=client_email, allow_unchanged=False)
+            errors.extend(consent_errors)
+            operational_channels = {"whatsapp": effective.get("whatsapp",False), "email": effective.get("email",False)}
 
         if not service:
             errors.append(
@@ -423,16 +585,32 @@ def book():
             return render_template(
                 "book.html",
                 salon=salon,
-                salons=Salon.query.order_by(Salon.name).all(),
+                salons=Salon.query.filter_by(is_active=True).order_by(Salon.name).all(),
                 categories=categories,
                 selected_service=service,
                 lang=get_lang(),
                 form_data=request.form,
                 today=date.today().isoformat(),
+                staff_members=StaffMember.query.filter_by(is_active=True).order_by(StaffMember.name).all(),
             )
 
         slot_start = datetime.combine(appt_date, appt_time)
-        slot_end = slot_start + timedelta(minutes=service.duration_minutes)
+        staff_member = None
+        if salon.staff_selection_mode == "manual":
+            selected_staff_id = request.form.get("staff_member_id", type=int)
+            staff_member = db.session.get(StaffMember, selected_staff_id) if selected_staff_id else None
+            if staff_member is None:
+                errors.append("Selecione uma funcionária." if lang == "pt" else "Please select a staff member.")
+        elif salon.staff_selection_mode in ("automatic", "no_preference"):
+            staff_member = choose_staff(salon, service, slot_start)
+            if staff_member is None:
+                errors.append("Nenhuma funcionária está disponível." if lang == "pt" else "No staff member is available.")
+        if staff_member:
+            errors.extend(validate_staff_assignment(staff_member, salon, service, slot_start))
+        duration = staff_service_duration(staff_member, service) if staff_member else service.duration_minutes
+        slot_end = slot_start + timedelta(minutes=duration)
+        if salon_block_conflict(salon, slot_start, slot_end):
+            errors.append("O salão possui um bloqueio neste período." if lang == "pt" else "The salon is blocked during this period.")
 
         booking_windows = get_booking_windows(
             salon.slug,
@@ -485,6 +663,7 @@ def book():
         existing_bookings = (
             Booking.query
             .filter(
+                Booking.salon_id == salon.id,
                 Booking.appointment_date == appt_date,
                 Booking.status.notin_(["cancelled", "rejected"]),
             )
@@ -497,7 +676,7 @@ def book():
                 existing_booking.appointment_time,
             )
             existing_end = existing_start + timedelta(
-                minutes=existing_booking.service.duration_minutes
+                minutes=existing_booking.service_duration_minutes
             )
 
             if slot_start < existing_end and slot_end > existing_start:
@@ -508,32 +687,6 @@ def book():
                 )
                 break
 
-        try:
-            outlook_busy = get_calendar_events(appt_date)
-
-            for existing_start, existing_end in outlook_busy:
-                if (
-                    slot_start < existing_end
-                    and slot_end > existing_start
-                ):
-                    errors.append(
-                        "Este horário já não está disponível. Escolha outro horário."
-                        if lang == "pt"
-                        else "This time is no longer available. Please choose another time."
-                    )
-                    break
-
-        except GraphError as error:
-            print(
-                "Erro ao confirmar disponibilidade na Microsoft Graph:",
-                error,
-            )
-            errors.append(
-                "Não foi possível confirmar a disponibilidade. Tente novamente dentro de instantes."
-                if lang == "pt"
-                else "We could not confirm availability. Please try again shortly."
-            )
-
         if errors:
             db.session.rollback()
 
@@ -543,106 +696,32 @@ def book():
             return render_template(
                 "book.html",
                 salon=salon,
-                salons=Salon.query.order_by(Salon.name).all(),
+                salons=Salon.query.filter_by(is_active=True).order_by(Salon.name).all(),
                 categories=categories,
                 selected_service=service,
                 lang=lang,
                 form_data=request.form,
                 today=date.today().isoformat(),
+                staff_members=StaffMember.query.filter_by(is_active=True).order_by(StaffMember.name).all(),
             )
 
-        customer = resolve_customer(
-            name=client_name,
-            email=client_email,
-            phone=client_phone,
-            language=lang,
-        )
-        db.session.add(customer)
-
-        booking = Booking(
-
-            salon_id=salon.id,
-
-            customer=customer,
-
+        creation = create_booking(
+            salon=salon,
+            service=service,
             client_name=client_name,
             client_email=client_email,
             client_phone=client_phone,
-
-            service_id=service.id,
-            service_price=service.price,
-
+            language=lang,
             appointment_date=appt_date,
             appointment_time=appt_time,
-
             notes=notes,
-
-            status="pending",
+            staff_member=staff_member,
+            consent_choices=booking_consent_choices if request.form.get("booking_consent_form_present") == "yes" else None,
+            consent_source="website",
+            operational_channels=operational_channels,
         )
-
-        record_customer_booking(customer, booking)
-
-        db.session.add(booking)
-        db.session.commit()
-
-        try:
-            start_datetime = datetime.combine(
-                appt_date,
-                appt_time,
-            )
-
-            end_datetime = (
-                start_datetime
-                + timedelta(minutes=service.duration_minutes)
-            )
-
-            event_id = create_calendar_event(
-                salon_name=salon.name,
-                salon_address=salon.address,
-                service_name=service.name_pt,
-                client_name=client_name,
-                client_phone=client_phone,
-                client_email=client_email,
-                notes=notes,
-                start_datetime=start_datetime,
-                end_datetime=end_datetime,
-            )
-
-            booking.outlook_event_id = event_id
-            booking.status = "confirmed"
-            db.session.commit()
-
-            if client_email:
-                try:
-                    send_confirmation_email(
-                        recipient=client_email,
-                        language=lang,
-                        client_name=client_name,
-                        salon_name=salon.name,
-                        salon_address=salon.address or "",
-                        salon_phone=salon.phone or "",
-                        service_name=service.name(lang),
-                        appointment_date=appt_date,
-                        appointment_time=appt_time,
-                        duration_minutes=service.duration_minutes,
-                        price=float(service.price),
-                    )
-                except GraphError as email_error:
-                    print(
-                        "Evento criado, mas ocorreu um erro ao enviar "
-                        "o email de confirmação:",
-                        email_error,
-                    )
-
-        except GraphError as error:
-            print(
-                "Erro ao criar evento na Microsoft Graph:",
-                error,
-            )
-
-            booking.status = "pending"
-            db.session.commit()
-
+        booking = creation.booking
+        if not creation.outlook_synced:
             flash(
                 "A marcação foi registada, mas a sincronização com o calendário ficou pendente."
                 if lang == "pt"
@@ -658,38 +737,41 @@ def book():
         return redirect(
             url_for(
                 "main.booking_success",
-                booking_id=booking.id,
+                public_token=creation.cancellation_token,
             )
         )
 
     return render_template(
         "book.html",
         salon=salon,
-        salons=Salon.query.order_by(Salon.name).all(),
+            salons=Salon.query.filter_by(is_active=True).order_by(Salon.name).all(),
         categories=categories,
         selected_service=selected_service,
         lang=get_lang(),
         form_data={},
         today=date.today().isoformat(),
+        staff_members=StaffMember.query.filter_by(is_active=True).order_by(StaffMember.name).all(),
     )
 
 
-@main.route("/booking-success/<int:booking_id>")
-def booking_success(booking_id):
+@main.route("/booking-success/<public_token>")
+def booking_success(public_token):
 
     salon = get_selected_salon()
 
     if not salon:
         return redirect(url_for("main.welcome"))
 
-    booking = Booking.query.filter_by(
-        id=booking_id,
-        salon_id=salon.id
-    ).first_or_404()
-
+    booking = find_booking_by_token(public_token)
+    if booking is None or booking.salon_id != salon.id:
+        abort(404)
+    public_cancel_url = None
+    if current_app.config.get("BOOKING_CANCEL_ENABLED", False):
+        public_cancel_url = cancellation_url(public_token)
     return render_template(
         "booking_success.html",
         booking=booking,
+        cancellation_url=public_cancel_url,
         salon=salon,
         lang=get_lang()
     )
@@ -707,8 +789,8 @@ def api_services():
 
     categories = (
         ServiceCategory.query
-        .filter_by(salon_id=salon.id)
-        .order_by(ServiceCategory.display_order)
+        .filter_by(salon_id=salon.id, is_active=True)
+        .order_by(ServiceCategory.display_order, ServiceCategory.id)
         .all()
     )
 
@@ -772,10 +854,6 @@ def api_available_times():
     if appt_date < date.today():
         return jsonify([])
 
-    # Fechado ao sábado e domingo
-    if appt_date.weekday() in [5, 6]:
-        return jsonify([])
-
     # Confirma que o serviço pertence à localização escolhida
     service = (
         Service.query
@@ -783,6 +861,7 @@ def api_available_times():
         .filter(
             Service.id == service_id,
             ServiceCategory.salon_id == salon.id,
+            ServiceCategory.is_active.is_(True),
             Service.active.is_(True),
         )
         .first()
@@ -791,93 +870,40 @@ def api_available_times():
     if not service:
         return jsonify([])
 
-    try:
-        outlook_busy = get_calendar_events(appt_date)
-    except GraphError as error:
-        print(
-            "Erro ao consultar o calendário na Microsoft Graph:",
-            error,
-        )
-        return jsonify([]), 503
-
-    existing = (
-        Booking.query
-        .filter(
-            Booking.appointment_date == appt_date,
-            Booking.status.notin_(["cancelled", "rejected"]),
-        )
-        .all()
-    )
-
-    booking_windows = get_booking_windows(
-        salon.slug,
-        appt_date,
-    )
-
-    if not booking_windows:
+    # Closed days need no external calendar lookup and remain deterministic.
+    if not get_schedule_windows(salon, appt_date, ONLINE_BOOKING):
         return jsonify([])
 
-    slots = []
-    service_duration = timedelta(
-        minutes=service.duration_minutes
-    )
+    staff=db.session.get(StaffMember,request.args.get("staff_id",type=int)) if request.args.get("staff_id",type=int) else None
+    return jsonify(available_slots_for_date(salon,service,appt_date,staff_member=staff))
 
-    booking_limit = (
-        datetime.now(ZoneInfo("Europe/Lisbon"))
-        .replace(tzinfo=None)
-        + timedelta(hours=2)
-    )
 
-    for window_start, window_end in booking_windows:
-        current_slot = window_start
-
-        while current_slot + service_duration <= window_end:
-            slot_start = current_slot
-            slot_end = current_slot + service_duration
-
-            if slot_start < booking_limit:
-                current_slot += timedelta(minutes=15)
-                continue
-
-            overlaps = False
-
-            for booking in existing:
-                existing_start = datetime.combine(
-                    appt_date,
-                    booking.appointment_time,
-                )
-
-                existing_end = (
-                    existing_start
-                    + timedelta(
-                        minutes=booking.service.duration_minutes
-                    )
-                )
-
-                if (
-                    slot_start < existing_end
-                    and slot_end > existing_start
-                ):
-                    overlaps = True
-                    break
-
-            if not overlaps:
-                for existing_start, existing_end in outlook_busy:
-                    if (
-                        slot_start < existing_end
-                        and slot_end > existing_start
-                    ):
-                        overlaps = True
-                        break
-
-            if not overlaps:
-                slots.append(
-                    slot_start.strftime("%H:%M")
-                )
-
-            current_slot += timedelta(minutes=15)
-
-    return jsonify(slots)
+@main.route("/api/nearest-available-times")
+def api_nearest_available_times():
+    salon=get_selected_salon();service_id=request.args.get("service_id",type=int)
+    try:selected_date=datetime.strptime(request.args.get("date",""),"%Y-%m-%d").date()
+    except ValueError:return jsonify({"error":"invalid_request"}),400
+    if not salon:return jsonify({"error":"invalid_request"}),400
+    service=Service.query.join(ServiceCategory).filter(Service.id==service_id,
+        ServiceCategory.salon_id==salon.id,
+        ServiceCategory.is_active.is_(True),Service.active.is_(True)).first()
+    if not salon or not service or selected_date<date.today():return jsonify({"error":"invalid_request"}),400
+    staff=db.session.get(StaffMember,request.args.get("staff_id",type=int)) if request.args.get("staff_id",type=int) else None
+    block=full_day_block_covering(salon,selected_date)
+    start_after=block.ends_at.date() if block else None
+    alternatives=find_nearest_available_slots(salon,service,[selected_date],staff_member=staff,
+        start_after=start_after,max_days=current_app.config["BOOKING_ALTERNATIVE_SEARCH_DAYS"],
+        max_results=current_app.config["BOOKING_ALTERNATIVE_MAX_RESULTS"],
+        min_gap_minutes=current_app.config["BOOKING_ALTERNATIVE_MIN_GAP_MINUTES"])
+    first_date=datetime.strptime(alternatives[0]["date"],"%Y-%m-%d").date() if alternatives else None
+    baseline=full_day_last_inclusive_date(block.starts_at,block.ends_at) if block else selected_date
+    nearby=bool(first_date and (first_date-baseline).days<=current_app.config["WAITING_LIST_NEARBY_DAYS_THRESHOLD"])
+    valid_weekdays=[row[0] for row in db.session.query(SalonSchedulePeriod.weekday).filter_by(
+        salon_id=salon.id,schedule_type=ONLINE_BOOKING,is_active=True).distinct().order_by(SalonSchedulePeriod.weekday).all()]
+    return jsonify({"alternatives":alternatives,"blocked":bool(block),
+        "blocked_until":baseline.isoformat() if block else None,
+        "waitlist_min_date":block.ends_at.date().isoformat() if block else selected_date.isoformat(),
+        "nearby":nearby,"valid_weekdays":valid_weekdays})
 
 
 @main.route("/contact")
@@ -887,8 +913,31 @@ def contact():
     if not salon:
         return redirect(url_for("main.welcome"))
 
+    language = get_lang()
+    salons = Salon.query.filter_by(is_active=True).order_by(Salon.name).all()
+    contact_salons = {
+        item.slug: {
+            "name": item.name,
+            "address": item.address or "",
+            "phone": item.phone or "",
+            "email": PUBLIC_CONTACT["email"],
+            "hours": [
+                f"{day_name}: {periods}"
+                for day_name, periods in formatted_schedule(item, language=language)
+            ],
+            **salon_map_urls(item),
+        }
+        for item in salons
+    }
     return render_template(
         "contact.html",
         salon=salon,
-        lang=get_lang(),
+        salons=salons,
+        contact_salons=contact_salons,
+        lang=language,
     )
+
+
+@main.route("/privacidade")
+def privacy():
+    return render_template("privacy.html",salon=get_selected_salon(),lang=get_lang())

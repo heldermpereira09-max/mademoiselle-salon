@@ -13,62 +13,59 @@
   <div class="container contact-container">
     <div class="contact-info">
       <h2>{% if lang == 'pt' %}Informações{% else %}Information{% endif %}</h2>
+      <label class="contact-location-selector" for="contactSalonSelector">
+        <span>{% if lang == 'pt' %}Salão{% else %}Location{% endif %}</span>
+        <select id="contactSalonSelector" data-contact-salon-selector>
+          {% for item in salons %}<option value="{{ item.slug }}" {% if item.id == salon.id %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+        </select>
+      </label>
       <div class="contact-item">
         <span class="contact-icon">📍</span>
         <div>
           <strong>{% if lang == 'pt' %}Morada{% else %}Address{% endif %}</strong>
-          <p>Urb. St. James Lt 4 Fração U<br/>Montes da Luz, 8600-174 Luz</p>
+          <p id="contactAddress">{{ salon.address }}</p>
         </div>
       </div>
       <div class="contact-item">
         <span class="contact-icon">💬</span>
         <div>
           <strong>WhatsApp</strong>
-          <p><a href="https://wa.me/351910668153" target="_blank" rel="noopener" class="contact-link">+351 910 668 153</a></p>
+          <p><a id="contactPhone" href="https://wa.me/{{ salon.phone|replace('+','')|replace(' ','') }}" target="_blank" rel="noopener" class="contact-link">{{ salon.phone }}</a></p>
         </div>
       </div>
       <div class="contact-item">
         <span class="contact-icon">📧</span>
         <div>
           <strong>E-mail</strong>
-          <p><a href="mailto:dany_alves.7@hotmail.com" class="contact-link">dany_alves.7@hotmail.com</a></p>
+          <p><a id="contactEmail" href="mailto:{{ public_contact.email }}" class="contact-link">{{ public_contact.email }}</a></p>
         </div>
       </div>
       <div class="contact-item">
         <span class="contact-icon">📸</span>
         <div>
           <strong>Instagram</strong>
-          <p><a href="https://www.instagram.com/mademoiselle_by_danielaalves/" target="_blank" rel="noopener" class="contact-link">@mademoiselle_by_danielaalves</a></p>
+          <p><a href="{{ public_contact.instagram_url }}" target="_blank" rel="noopener noreferrer" class="contact-link">{{ public_contact.instagram_handle }}</a></p>
         </div>
       </div>
       <div class="contact-item">
         <span class="contact-icon">🕐</span>
         <div>
           <strong>{% if lang == 'pt' %}Horário de Funcionamento{% else %}Opening Hours{% endif %}</strong>
-          <p>{% if lang == 'pt' %}Seg–Sex: 10h às 18h<br/>Sábado: Encerrado<br/>Domingo: Encerrado{% else %}Mon–Fri: 10am – 6pm<br/>Saturday: Closed<br/>Sunday: Closed{% endif %}</p>
+          <p id="contactHours">{% for day_name, periods in formatted_schedule(salon, language=lang) %}{{ day_name }}: {{ periods }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>
         </div>
       </div>
     </div>
 
-    <div class="contact-outlook">
-      <h2>{% if lang == 'pt' %}Integração com Calendário{% else %}Calendar Integration{% endif %}</h2>
-      <div class="outlook-card">
-        <div class="outlook-icon">📅</div>
-        <h3>Microsoft Outlook</h3>
-        <p>
-          {% if lang == 'pt' %}
-            Em breve, as suas marcações serão automaticamente sincronizadas com o Outlook Calendar.
-            Receberá convites de calendário diretamente no seu e-mail.
-          {% else %}
-            Coming soon: your bookings will automatically sync with Outlook Calendar.
-            You'll receive calendar invites directly to your email.
-          {% endif %}
-        </p>
-        <div class="outlook-badge">
-          {% if lang == 'pt' %}Em breve{% else %}Coming Soon{% endif %}
-        </div>
+    <div class="contact-location">
+      <h2>{% if lang == 'pt' %}Localização{% else %}Location{% endif %}</h2>
+      <div class="contact-map-card">
+        <iframe id="contactMap" class="contact-map" src="{{ contact_salons[salon.slug].map_embed_url }}" title="{% if lang == 'pt' %}Localização da Mademoiselle Estética & Beleza — {{ salon.name }}{% else %}Mademoiselle Aesthetics & Beauty location — {{ salon.name }}{% endif %}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+        <a id="contactMapLink" class="btn btn-primary contact-map-link" href="{{ contact_salons[salon.slug].map_open_url }}" target="_blank" rel="noopener noreferrer" aria-label="{% if lang == 'pt' %}Abrir {{ salon.name }} no Google Maps{% else %}Open {{ salon.name }} in Google Maps{% endif %}">
+          {% if lang == 'pt' %}Abrir no Google Maps{% else %}Open in Google Maps{% endif %}
+        </a>
       </div>
     </div>
   </div>
 </section>
+<script id="contactSalonData" type="application/json">{{ contact_salons|tojson }}</script>
 {% endblock %}

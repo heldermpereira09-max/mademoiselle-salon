@@ -1,35 +1,45 @@
 import re
+import unicodedata
 from decimal import Decimal
 
 from .models.models import Customer
 
 
 def normalize_phone(phone):
-    """Return a stable lookup key without making validation stricter."""
+    """Return a stable E.164-like value for local and explicit international numbers."""
     value = (phone or "").strip()
     digits = re.sub(r"\D", "", value)
 
-    if value.startswith("+"):
-        return f"+{digits}"
     if digits.startswith("00"):
         return f"+{digits[2:]}"
+    if value.startswith("+"):
+        return f"+{digits}"
     if len(digits) == 9:
         return f"+351{digits}"
-    return digits
+    if 10 <= len(digits) <= 15:
+        return f"+{digits}"
+    return ""
+
+
+def normalize_search_text(value):
+    text = unicodedata.normalize("NFKD", (value or "").strip().lower())
+    return "".join(character for character in text if not unicodedata.combining(character))
 
 
 def resolve_customer(name, email, phone, language=None):
     normalized_phone = normalize_phone(phone)
-    customer = Customer.query.filter_by(
-        phone_normalized=normalized_phone
-    ).one_or_none()
+    lookup_keys = {normalized_phone, normalized_phone.lstrip("+")}
+    customer = Customer.query.filter(
+        Customer.phone_normalized.in_(lookup_keys)
+    ).first()
 
     if customer is None:
         return Customer(
             name=name,
             email=email or None,
-            phone=phone,
+            phone=normalized_phone,
             phone_normalized=normalized_phone,
+            search_name=normalize_search_text(name),
             preferred_language=language,
             marketing_consent=False,
             total_bookings=0,
@@ -40,10 +50,13 @@ def resolve_customer(name, email, phone, language=None):
 
     if customer.name != name:
         customer.name = name
+        customer.search_name = normalize_search_text(name)
     if email and customer.email != email:
         customer.email = email
-    if customer.phone != phone:
-        customer.phone = phone
+    if customer.phone != normalized_phone:
+        customer.phone = normalized_phone
+    if customer.phone_normalized != normalized_phone:
+        customer.phone_normalized = normalized_phone
     if language and customer.preferred_language != language:
         customer.preferred_language = language
 
@@ -73,7 +86,7 @@ def refresh_customer_booking_metrics(customer):
     if customer is None:
         return
 
-    bookings = list(customer.bookings)
+    bookings = [booking for booking in customer.bookings if booking.status not in ("cancelled", "rejected")]
     customer.total_bookings = len(bookings)
     customer.total_spent = sum(
         (
@@ -89,5 +102,11 @@ def refresh_customer_booking_metrics(customer):
     )
     customer.last_visit = max(
         (booking.appointment_date for booking in bookings),
+        default=None,
+    )
+    cancelled = [booking for booking in customer.bookings if booking.status == "cancelled"]
+    customer.cancellation_count = len(cancelled)
+    customer.last_cancellation_at = max(
+        (booking.cancelled_at for booking in cancelled if booking.cancelled_at),
         default=None,
     )

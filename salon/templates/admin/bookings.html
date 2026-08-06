@@ -5,7 +5,11 @@
     <p class="admin-brand">Mademoiselle — Administração</p>
     <nav class="admin-nav" aria-label="Navegação administrativa">
       <a href="{{ url_for('admin.dashboard') }}">Painel</a>
+      <a href="{{ url_for('admin.calendar') }}">Calendário</a>
       <a href="{{ url_for('admin.bookings') }}">Marcações</a>
+      <a href="{{ url_for('admin.opening_hours') }}">Horários</a>
+      <a href="{{ url_for('admin.salons') }}">Salões</a><a href="{{ url_for('admin.staff') }}">Funcionárias</a>
+      <a href="{{ url_for('admin.services_admin') }}">Serviços</a>
     </nav>
     <form class="admin-logout" method="post" action="{{ url_for('admin.logout') }}">
       <button type="submit">Terminar sessão</button>
@@ -14,6 +18,11 @@
 {% endblock %}
 {% block content %}
   <h1>Gestão de Marcações</h1>
+  <p class="admin-primary-cta">
+    <a class="admin-link primary admin-touch" href="{{ url_for('admin.booking_new') }}">
+      + Nova marcação
+    </a>
+  </p>
 
   <form class="admin-toolbar" method="get" action="{{ url_for('admin.bookings') }}">
     <div class="admin-search">
@@ -25,12 +34,18 @@
         value="{{ search }}"
         placeholder="Nome, telefone ou email">
     </div>
-    <input type="hidden" name="period" value="{{ period }}">
+    <label>Dia<input name="date" type="date" value="{{ selected_date.isoformat() if selected_date else '' }}"></label>
+    <label>Salão<select name="salon_id"><option value="">Todos</option>{% for salon in salons %}<option value="{{ salon.id }}" {% if salon.id==selected_salon_id %}selected{% endif %}>{{ salon.name }}</option>{% endfor %}</select></label>
+    <label>Estado<select name="status"><option value="">Todos</option>{% for value in ('pending','confirmed','cancelled','completed') %}<option value="{{ value }}" {% if value==selected_status %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
+    <label>Funcionária<select name="staff_id"><option value="">Todas</option>{% for staff in staff_members %}<option value="{{ staff.id }}" {% if staff.id==selected_staff_id %}selected{% endif %}>{{ staff.name }}</option>{% endfor %}</select></label>
+    <input type="hidden" name="period" value="{{ period if period != 'date' else 'all' }}">
+    <label class="admin-inline-check"><input type="checkbox" name="unassigned" value="yes" {% if unassigned %}checked{% endif %}> Sem funcionária</label>
     <button type="submit">Pesquisar</button>
     {% if search %}
       <a class="admin-link" href="{{ url_for('admin.bookings', period=period) }}">Limpar</a>
     {% endif %}
   </form>
+  {% if selected_date %}<p role="status"><strong>Dia selecionado: {{ selected_date.strftime('%d/%m/%Y') }}</strong></p><nav class="admin-filters" aria-label="Navegar por dia"><a class="admin-filter" href="{{ url_for('admin.bookings',date=previous_booking_date.isoformat(),q=search,salon_id=selected_salon_id,status=selected_status,staff_id=selected_staff_id) }}">Dia anterior</a><a class="admin-filter" href="{{ url_for('admin.bookings',date=today.isoformat(),q=search,salon_id=selected_salon_id,status=selected_status,staff_id=selected_staff_id) }}">Hoje</a><a class="admin-filter" href="{{ url_for('admin.bookings',date=next_booking_date.isoformat(),q=search,salon_id=selected_salon_id,status=selected_status,staff_id=selected_staff_id) }}">Dia seguinte</a><a class="admin-filter" href="{{ url_for('admin.bookings',period='all',q=search,salon_id=selected_salon_id,status=selected_status,staff_id=selected_staff_id) }}">Limpar dia</a></nav>{% endif %}
 
   <nav class="admin-filters" aria-label="Filtrar marcações por data">
     {% for value, label in (
@@ -46,6 +61,27 @@
       </a>
     {% endfor %}
   </nav>
+
+  {% if bookings %}
+    <div class="admin-booking-cards" data-testid="mobile-booking-cards">
+      {% for booking in bookings %}
+        <article class="admin-booking-card" data-booking-id="{{ booking.id }}">
+          <div class="admin-booking-card-heading">
+            <strong>{{ booking.appointment_time.strftime("%H:%M") }}</strong>
+            <span class="admin-badge admin-badge-{{ booking.status }}">{{ booking.status }}</span>
+          </div>
+          <p class="admin-booking-date">{{ booking.appointment_date.strftime("%d/%m/%Y") }}</p>
+          <h2>{{ booking.client_name }}</h2>
+          <p>{{ booking.service.name_pt }}</p>
+          <p>{{ booking.salon.name }}</p>
+          <div class="admin-actions">
+            <a class="admin-action admin-touch" href="{{ url_for('admin.booking_detail', booking_id=booking.id) }}">Ver</a>
+            <a class="admin-action admin-touch" href="{{ url_for('admin.booking_edit', booking_id=booking.id) }}">Editar</a>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% endif %}
 
   <div class="admin-table-wrap">
     {% if bookings %}

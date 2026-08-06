@@ -3,7 +3,8 @@ const menuToggle = document.getElementById("menuToggle");
 const mobileMenu = document.getElementById("mobileMenu");
 if (menuToggle && mobileMenu) {
   menuToggle.addEventListener("click", () => {
-    mobileMenu.classList.toggle("open");
+    const isOpen = mobileMenu.classList.toggle("open");
+    menuToggle.setAttribute("aria-expanded", String(isOpen));
   });
 }
 
@@ -37,6 +38,54 @@ document.querySelectorAll(".category-card, .feature-card, .service-card").forEac
   el.style.transition = "opacity 0.5s ease, transform 0.5s ease";
   observer.observe(el);
 });
+
+// Contact details and map for the selected salon.
+const contactSalonSelector = document.querySelector("[data-contact-salon-selector]");
+const contactSalonData = document.getElementById("contactSalonData");
+if (contactSalonSelector && contactSalonData) {
+  const salons = JSON.parse(contactSalonData.textContent);
+  const address = document.getElementById("contactAddress");
+  const phone = document.getElementById("contactPhone");
+  const email = document.getElementById("contactEmail");
+  const hours = document.getElementById("contactHours");
+  const map = document.getElementById("contactMap");
+  const mapLink = document.getElementById("contactMapLink");
+  const isPortuguese = document.documentElement.lang === "pt";
+
+  const renderContactSalon = salon => {
+    address.textContent = salon.address;
+    phone.textContent = salon.phone;
+    phone.href = `https://wa.me/${salon.phone.replace(/\D/g, "")}`;
+    email.textContent = salon.email;
+    email.href = `mailto:${salon.email}`;
+    hours.replaceChildren(...salon.hours.flatMap((line, index) => {
+      const nodes = [document.createTextNode(line)];
+      if (index < salon.hours.length - 1) nodes.push(document.createElement("br"));
+      return nodes;
+    }));
+    map.src = salon.map_embed_url;
+    map.title = isPortuguese
+      ? `Localização da Mademoiselle Estética & Beleza — ${salon.name}`
+      : `Mademoiselle Aesthetics & Beauty location — ${salon.name}`;
+    mapLink.href = salon.map_open_url;
+    mapLink.setAttribute("aria-label", isPortuguese
+      ? `Abrir ${salon.name} no Google Maps`
+      : `Open ${salon.name} in Google Maps`);
+  };
+
+  contactSalonSelector.addEventListener("change", async event => {
+    const salon = salons[event.target.value];
+    if (!salon) return;
+    renderContactSalon(salon);
+    try {
+      await fetch(`/set-salon/${encodeURIComponent(event.target.value)}`, {
+        headers: {"X-Requested-With": "XMLHttpRequest"},
+      });
+    } catch (error) {
+      // The visible contact information remains usable if persistence fails.
+    }
+  });
+}
 
 // Footer website feedback
 const feedbackToggle = document.getElementById("feedbackToggle");

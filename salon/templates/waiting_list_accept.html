@@ -1,0 +1,1 @@
+{% extends "base.html" %}{% block content %}<main class="container"><h1>Oferta da lista de espera</h1>{% if error %}<p>{{ error }}</p>{% else %}<p>Confirme para reservar imediatamente esta vaga.</p><form method="post"><button type="submit">Aceitar vaga</button></form>{% endif %}</main>{% endblock %}

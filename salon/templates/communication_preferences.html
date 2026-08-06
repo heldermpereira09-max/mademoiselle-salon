@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block title %}{{ 'Communication preferences' if lang == 'en' else 'Preferências de comunicação' }}{% endblock %}{% block content %}
+<section class="section"><div class="container"><article class="success-card">
+{% if state == 'expired' %}<h1>{{ 'Link expired' if lang == 'en' else 'Ligação expirada' }}</h1><p>{{ 'This preferences link has expired.' if lang == 'en' else 'Esta ligação de preferências expirou.' }}</p>
+{% elif state == 'rate_limited' %}<h1>{{ 'Please wait' if lang == 'en' else 'Aguarde um momento' }}</h1><p>{{ 'Too many attempts. Please try again later.' if lang == 'en' else 'Foram feitas demasiadas tentativas. Tente novamente mais tarde.' }}</p>
+{% elif state != 'valid' %}<h1>{{ 'Invalid link' if lang == 'en' else 'Ligação inválida' }}</h1>
+{% else %}<h1>{{ 'News and promotions' if lang == 'en' else 'Novidades e promoções' }}</h1>{% if saved %}<p role="status">{{ 'Preferences saved.' if lang == 'en' else 'Preferências guardadas.' }}</p>{% endif %}
+<form method="post">
+{% if channels.whatsapp %}<label><input type="checkbox" name="marketing_whatsapp" value="yes" {% if preferences.whatsapp == 'granted' %}checked{% endif %}> {{ 'I agree to receive news and promotions by WhatsApp' if lang == 'en' else 'Aceito receber por WhatsApp' }}</label>{% endif %}
+{% if channels.email %}<label><input type="checkbox" name="marketing_email" value="yes" {% if preferences.email == 'granted' %}checked{% endif %}> {{ 'I agree to receive news and promotions by email' if lang == 'en' else 'Aceito receber por email' }}</label>{% endif %}
+<p>{{ 'Leave both options unselected if you do not wish to receive news and promotions.' if lang == 'en' else 'Deixe ambas as opções desmarcadas se não pretender receber novidades e promoções.' }}</p>
+<p>{{ 'Booking confirmations, changes, reminders and cancellations do not depend on this choice.' if lang == 'en' else 'As confirmações, alterações, lembretes e cancelamentos da sua marcação não dependem desta escolha.' }}</p>
+<button class="btn btn-primary" type="submit">{{ 'Save preferences' if lang == 'en' else 'Guardar preferências' }}</button></form>{% endif %}
+</article></div></section>{% endblock %}

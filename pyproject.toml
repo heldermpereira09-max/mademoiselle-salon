@@ -14,3 +14,6 @@ dependencies = [
     "pytest>=8.0.0",
     "tzdata>=2025.2",
 ]
+
+[tool.pytest.ini_options]
+norecursedirs = ["tmp"]

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}{% if lang=='pt' %}Privacidade{% else %}Privacy{% endif %} — Mademoiselle{% endblock %}
+{% block content %}<section class="section"><div class="container privacy-page">
+{% if lang=='pt' %}
+<h1>Privacidade</h1><p>Esta página explica, de forma simples, como usamos os seus dados.</p>
+<h2>Dados recolhidos</h2><p>Recolhemos nome, telefone, email quando indicado, dados da marcação, preferências e comunicações autorizadas.</p>
+<h2>Como utilizamos os dados</h2><p>Usamos os dados para gerir confirmações, alterações, lembretes, cancelamentos, acompanhamento da marcação e entradas na Lista de Espera.</p>
+<h2>Comunicações</h2><p>Podemos contactar por WhatsApp ou email para assuntos operacionais. Novidades e promoções são opcionais e dependem de autorização separada.</p>
+<h2>Os seus direitos</h2><p>Pode pedir acesso, correção ou eliminação dos seus dados e retirar autorizações opcionais, nos termos aplicáveis.</p>
+<h2>Contacto</h2><p>Para questões sobre privacidade, contacte-nos através de <a href="mailto:{{ public_contact.email }}">{{ public_contact.email }}</a>.</p>
+{% else %}
+<h1>Privacy</h1><p>This page explains in simple terms how we use your data.</p>
+<h2>Data we collect</h2><p>We collect your name, phone number, email when provided, booking details, preferences and authorised communications.</p>
+<h2>How we use your data</h2><p>We use it to manage confirmations, changes, reminders, cancellations, booking follow-up and Waiting List entries.</p>
+<h2>Communications</h2><p>We may contact you by WhatsApp or email for operational matters. News and promotions are optional and require separate permission.</p>
+<h2>Your rights</h2><p>You may request access, correction or deletion of your data and withdraw optional permissions, subject to applicable requirements.</p>
+<h2>Contact</h2><p>For privacy questions, contact us at <a href="mailto:{{ public_contact.email }}">{{ public_contact.email }}</a>.</p>
+{% endif %}
+</div></section>{% endblock %}

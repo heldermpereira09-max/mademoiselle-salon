@@ -68,3 +68,22 @@ msgstr "Voltar ao Início"
 #: salon/routes.py
 msgid "Your appointment has been booked successfully! We've sent you a confirmation email with all the details of your appointment."
 msgstr "A sua marcação foi realizada com sucesso! Enviámos um e-mail com a confirmação e todos os detalhes da sua marcação."
+
+#: salon/templates/book.html
+msgid "Waiting List"
+msgstr "Lista de Espera"
+
+msgid "Available alternatives"
+msgstr "Alternativas disponíveis"
+
+msgid "Confirm waiting list entry"
+msgstr "Confirmar entrada na Lista de Espera"
+
+msgid "This is not a confirmed appointment"
+msgstr "Esta entrada não é uma marcação confirmada"
+
+msgid "Operational communications"
+msgstr "Comunicações operacionais"
+
+msgid "Marketing communications"
+msgstr "Comunicações de marketing"

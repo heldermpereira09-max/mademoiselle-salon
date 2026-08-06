@@ -1,0 +1,74 @@
+{% extends "admin/base.html" %}
+{% block title %}Horários dos salões{% endblock %}
+{% block content %}
+  <div class="admin-page-heading">
+    <div>
+      <p class="admin-eyebrow">Configuração</p>
+      <h1>Horários dos salões</h1>
+    </div>
+    <a class="admin-link primary admin-touch" href="#schedule-opening">Editar horários</a>
+  </div>
+  <p>O horário de funcionamento e a disponibilidade para marcações online são configurações independentes.</p>
+
+  <details class="admin-quick-copy">
+    <summary>Copiar horários</summary>
+    <form method="post" action="{{ url_for('admin.opening_hours_copy') }}" class="admin-form-grid">
+      <label>Salão de origem<select name="source_salon_id" required>{% for salon in salons %}<option value="{{ salon.id }}">{{ salon.name }}</option>{% endfor %}</select></label>
+      <label>Dia de origem<select name="source_weekday" required>{% for weekday, name in weekdays %}<option value="{{ weekday }}">{{ name }}</option>{% endfor %}</select></label>
+      <label>Salão de destino<select name="destination_salon_id" required>{% for salon in salons %}<option value="{{ salon.id }}">{{ salon.name }}</option>{% endfor %}</select></label>
+      <fieldset class="admin-field-full"><legend>Dias de destino</legend>{% for weekday, name in weekdays %}<label class="admin-inline-check"><input name="destination_weekdays" type="checkbox" value="{{ weekday }}"> {{ name }}</label>{% endfor %}</fieldset>
+      <label>Tipo<select name="schedule_type"><option value="opening">Funcionamento</option><option value="online">Marcações online</option><option value="both">Ambos</option></select></label>
+      <button class="admin-touch" type="submit">Rever cópia</button>
+    </form>
+  </details>
+
+  {% if errors.get('form') %}
+    <div class="admin-alert admin-alert-error" role="alert">{{ errors.form|join(' ') }}</div>
+  {% endif %}
+
+  <form method="post" class="admin-schedules-form" data-schedules-form>
+    {% for schedule_type, section_title in schedule_sections %}
+      <section class="admin-schedule-section" aria-labelledby="schedule-{{ schedule_type }}">
+        <h2 id="schedule-{{ schedule_type }}">{{ section_title }}</h2>
+        <div class="admin-schedule-table-wrap">
+          <table class="admin-schedule-table">
+            <thead><tr><th>Dia</th>{% for salon in salons %}<th>{{ salon.name }}</th>{% endfor %}<th>Ações</th></tr></thead>
+            <tbody>
+              {% for weekday, weekday_name in weekdays %}
+                <tr>
+                  <th scope="row">{{ weekday_name }}</th>
+                  {% for salon in salons %}
+                    {% set key = schedule_type ~ '__' ~ salon.id ~ '__' ~ weekday %}
+                    {% set periods = schedules[schedule_type][salon.id][weekday] %}
+                    <td data-schedule-cell data-salon-name="{{ salon.name }}">
+                      <label class="admin-schedule-active">
+                        <input name="active__{{ key }}" type="checkbox" value="yes" {% if periods %}checked{% endif %} data-schedule-active>
+                        <span>{{ 'Ativo' if periods else 'Fechado' }}</span>
+                      </label>
+                      <div class="admin-schedule-periods" data-schedule-periods>
+                        {% for start, end in periods %}
+                          <div class="admin-schedule-period">
+                            <label><span class="sr-only">Início</span><input name="start__{{ key }}" type="time" step="900" value="{{ start }}" aria-label="{{ weekday_name }}, {{ salon.name }}, início"></label>
+                            <span aria-hidden="true">–</span>
+                            <label><span class="sr-only">Fim</span><input name="end__{{ key }}" type="time" step="900" value="{{ end }}" aria-label="{{ weekday_name }}, {{ salon.name }}, fim"></label>
+                            <button type="button" class="admin-period-remove admin-touch" data-remove-period aria-label="Remover período">×</button>
+                          </div>
+                        {% endfor %}
+                      </div>
+                      <button type="button" class="admin-link admin-touch" data-add-period data-key="{{ key }}">+ Período</button>
+                      {% if errors.get(key) %}<small class="admin-field-error" role="alert">{{ errors[key]|join(' ') }}</small>{% endif %}
+                    </td>
+                  {% endfor %}
+                  <td class="admin-schedule-row-actions">Use “+ Período” para adicionar e “×” para remover.</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    {% endfor %}
+    <div class="admin-form-actions admin-sticky-actions">
+      <button class="admin-save-button admin-touch" type="submit">Guardar horários</button>
+    </div>
+  </form>
+{% endblock %}

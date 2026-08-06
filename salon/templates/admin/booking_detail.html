@@ -1,43 +1,24 @@
 {% extends "admin/base.html" %}
 {% block title %}Marcação {{ booking.id }}{% endblock %}
-{% block header %}
-  <header class="admin-header">
-    <p class="admin-brand">Mademoiselle — Administração</p>
-    <nav class="admin-nav" aria-label="Navegação administrativa">
-      <a href="{{ url_for('admin.dashboard') }}">Painel</a>
-      <a href="{{ url_for('admin.bookings') }}">Marcações</a>
-    </nav>
-    <form class="admin-logout" method="post" action="{{ url_for('admin.logout') }}">
-      <button type="submit">Terminar sessão</button>
-    </form>
-  </header>
-{% endblock %}
 {% block content %}
-  <p>
-    <a class="admin-link" href="{{ return_to or url_for('admin.bookings') }}">← Voltar</a>
-    <a
-      class="admin-link primary"
-      href="{{ url_for('admin.booking_edit', booking_id=booking.id, return_to=url_for('admin.booking_detail', booking_id=booking.id, return_to=return_to) if return_to else url_for('admin.booking_detail', booking_id=booking.id)) }}">
-      Editar
-    </a>
-  </p>
-  <h1>Marcação #{{ booking.id }}</h1>
-  <dl class="admin-detail">
-    <dt>Data e hora</dt>
-    <dd>{{ booking.appointment_date.strftime("%d/%m/%Y") }} às {{ booking.appointment_time.strftime("%H:%M") }}</dd>
-    <dt>Cliente</dt>
-    <dd>{{ booking.client_name }}</dd>
-    <dt>Email</dt>
-    <dd>{{ booking.client_email or "—" }}</dd>
-    <dt>Telefone</dt>
-    <dd>{{ booking.client_phone }}</dd>
-    <dt>Serviço</dt>
-    <dd>{{ booking.service.name_pt }}</dd>
-    <dt>Salão</dt>
-    <dd>{{ booking.salon.name }}</dd>
-    <dt>Estado</dt>
-    <dd>{{ booking.status }}</dd>
-    <dt>Observações</dt>
-    <dd>{{ booking.notes or "—" }}</dd>
-  </dl>
+<p><a class="admin-link" href="{{ return_to or url_for('admin.bookings') }}">← Voltar</a> <a class="admin-link primary" href="{{ url_for('admin.booking_edit',booking_id=booking.id,return_to=return_to) }}">Editar</a></p>
+<h1>Marcação #{{ booking.id }}</h1>
+{% if booking.status == 'pending' %}<div class="admin-alert admin-alert-warning" role="alert">⚠ Sincronização Outlook ou validação pendente.</div>{% endif %}
+{% if booking.status in ('sync_error','error') %}<div class="admin-alert admin-alert-error" role="alert">⛔ Erro de sincronização. Verifique o Outlook.</div>{% endif %}
+{% if booking.status not in ('cancelled','rejected') %}<section class="admin-sync-status"><h2>Sincronização Outlook</h2><p>{{ {'pending_sync':'Pendente','failed_sync':'Falhou','synced':'Sincronizada'}.get(booking.outlook_sync_status, booking.outlook_sync_status or 'Estado antigo não registado') }}</p>{% if booking.outlook_sync_attempted_at %}<p>Tentativa: {{ booking.outlook_sync_attempted_at|lisbon_datetime }}</p>{% endif %}{% if booking.outlook_sync_error %}<p role="alert">{{ booking.outlook_sync_error }}</p>{% endif %}{% if booking.outlook_sync_status in ('pending_sync','failed_sync') and admin_user.can('booking_edit') %}<form method="post" action="{{ url_for('admin.booking_resync_outlook',booking_id=booking.id) }}"><button>Voltar a sincronizar</button></form>{% endif %}</section>{% endif %}
+{% if booking.status not in ('cancelled','rejected') and admin_user.can('booking_cancel') %}<form method="post" action="{{ url_for('admin.booking_cancel',booking_id=booking.id) }}" data-confirm-submit="Cancelar esta marcação no sistema e no Outlook?"><label>Motivo opcional<input name="reason" maxlength="150"></label><button class="admin-danger">Cancelar marcação</button></form>{% endif %}
+<dl class="admin-detail">
+  {% if booking.cancelled_by %}<dt>Cancelamento</dt><dd>{{ 'Cancelada pelo cliente' if booking.cancelled_by=='client' else 'Cancelada pela administração' }}</dd><dt>Data e hora do cancelamento</dt><dd>{{ booking.cancelled_at|lisbon_datetime }}</dd>{% endif %}
+  {% if booking.cancelled_by == 'client' %}<dt>IP</dt><dd>{{ booking.cancellation_ip or 'Não disponível' }}</dd><dt>User Agent</dt><dd>{{ booking.cancellation_user_agent or 'Não disponível' }}</dd><dt>Estado do token</dt><dd>{{ 'Utilizado' if booking.cancellation_token_used_at else 'Ativo' if booking.cancellation_token_hash else 'Não criado' }}</dd>{% endif %}
+  <dt>Data e hora da marcação</dt><dd>{{ booking.appointment_date.strftime('%d/%m/%Y') }} às {{ booking.appointment_time.strftime('%H:%M') }}</dd>
+  <dt>Cliente</dt><dd>{{ booking.client_name }}</dd><dt>Email</dt><dd>{{ booking.client_email or '—' }}</dd><dt>Telefone</dt><dd>{{ booking.client_phone }}</dd>
+  <dt>Serviço</dt><dd>{{ booking.service.name_pt }}{% if not booking.service.active %} <span class="admin-badge admin-badge-warning">Serviço atualmente inativo</span>{% endif %}</dd>
+  <dt>Salão</dt><dd>{{ booking.salon.name }}</dd><dt>Estado</dt><dd>{{ booking.status }}</dd>
+  {% if outside_opening_hours or outside_habitual_hours %}<dt>Horário</dt><dd>{% if outside_opening_hours %}<span class="admin-badge admin-badge-danger">Fora do horário de funcionamento</span>{% endif %} {% if outside_habitual_hours %}<span class="admin-badge admin-badge-warning">Fora do horário de marcações online</span>{% endif %}</dd>{% endif %}
+  <dt>Observações</dt><dd>{{ booking.notes or '—' }}</dd>
+</dl>
+{% if booking.cancelled_by %}
+<section class="admin-sync-status" aria-labelledby="cancellation-notification-title"><h2 id="cancellation-notification-title">Notificação do cancelamento</h2><dl class="admin-detail"><dt>Estado</dt><dd>{{ booking.cancellation_notification_status or 'Não tentada' }}</dd><dt>Canal</dt><dd>{{ booking.cancellation_notification_channel or 'Nenhum' }}</dd><dt>Tentada em</dt><dd>{{ booking.cancellation_notification_attempted_at|lisbon_datetime }}</dd><dt>Fallback</dt><dd>{{ 'Sim' if booking.cancellation_notification_fallback else 'Não' }}</dd><dt>Último erro</dt><dd>{{ booking.cancellation_notification_error or '—' }}</dd></dl>{% if admin_user.can('booking_cancel') %}<form method="post" action="{{ url_for('admin.booking_resend_cancellation',booking_id=booking.id) }}" data-confirm-submit="Reenviar a notificação de cancelamento?"><button>Reenviar notificação</button></form>{% endif %}</section>
+<section class="admin-sync-status"><h2>Cancelamento no Outlook</h2><p>{{ {'removed':'Evento removido','no_event':'Sem evento associado','failed':'Falhou'}[booking.cancellation_outlook_status] if booking.cancellation_outlook_status else 'Estado antigo não registado' }}</p>{% if booking.cancellation_outlook_attempted_at %}<p>Tentativa: {{ booking.cancellation_outlook_attempted_at|lisbon_datetime }}</p>{% endif %}{% if booking.cancellation_outlook_error %}<p role="alert">{{ booking.cancellation_outlook_error }}</p>{% endif %}</section>
+{% endif %}
 {% endblock %}

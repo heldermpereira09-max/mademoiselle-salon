@@ -1,0 +1,18 @@
+{% extends "admin/base.html" %}
+{% block title %}{{ 'Editar funcionária' if staff else 'Nova funcionária' }}{% endblock %}
+{% block content %}
+<h1>{{ 'Editar funcionária' if staff else 'Nova funcionária' }}</h1>
+{% if errors.get('form') %}<div class="admin-alert admin-alert-error" role="alert">{{ errors.form }}</div>{% endif %}
+<form class="admin-form admin-form-grid" method="post" data-staff-form>
+  <label>Nome<input name="name" value="{{ values.name }}" maxlength="100" required>{% if errors.get('name') %}<small class="admin-field-error">{{ errors.name }}</small>{% endif %}</label>
+  <label>Email<input name="email" type="email" value="{{ values.email or '' }}">{% if errors.get('email') %}<small class="admin-field-error">{{ errors.email }}</small>{% endif %}</label>
+  <label>Telefone<input name="phone" type="tel" value="{{ values.phone or '' }}"></label>
+  <label>Ordem<input name="display_order" type="number" value="{{ values.display_order }}">{% if errors.get('display_order') %}<small class="admin-field-error">{{ errors.display_order }}</small>{% endif %}</label>
+  <label class="admin-field-full">Notas<textarea name="notes">{{ values.notes or '' }}</textarea></label>
+  <label class="admin-field-full">ID calendário Outlook (opcional)<input name="outlook_calendar_id" value="{{ values.outlook_calendar_id or '' }}">{% if errors.get('outlook_calendar_id') %}<small class="admin-field-error">{{ errors.outlook_calendar_id }}</small>{% endif %}</label>
+  <label class="admin-inline-check"><input name="is_active" type="checkbox" value="yes" {% if values.is_active %}checked{% endif %}> Ativa</label>
+  <fieldset class="admin-field-full"><legend>Salões</legend>{% for salon in salons %}<label class="admin-inline-check"><input name="salon_ids" type="checkbox" value="{{ salon.id }}" data-staff-salon {% if salon.id in selected_salons %}checked{% endif %}> {{ salon.name }}</label>{% endfor %}{% if errors.get('salon_ids') %}<small class="admin-field-error">{{ errors.salon_ids }}</small>{% endif %}</fieldset>
+  <fieldset class="admin-field-full"><legend>Serviços</legend>{% for service in services %}<label class="admin-inline-check" data-staff-service data-salon-id="{{ service.category.salon_id }}"><input name="service_ids" type="checkbox" value="{{ service.id }}" {% if service.id in selected_services %}checked{% endif %}> {{ service.category.salon.name }} — {{ service.name_pt }}</label>{% endfor %}{% if errors.get('service_ids') %}<small class="admin-field-error">{{ errors.service_ids }}</small>{% endif %}</fieldset>
+  <div class="admin-form-actions admin-field-full"><button type="submit">Guardar</button><a class="admin-link" href="{{ url_for('admin.staff') }}">Cancelar</a></div>
+</form>
+{% endblock %}

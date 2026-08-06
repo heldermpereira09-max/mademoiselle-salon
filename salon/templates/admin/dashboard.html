@@ -5,7 +5,13 @@
     <p class="admin-brand">Mademoiselle — Administração</p>
     <nav class="admin-nav" aria-label="Navegação administrativa">
       <a href="{{ url_for('admin.dashboard') }}">Painel</a>
+      <a href="{{ url_for('admin.calendar') }}">Calendário</a>
       <a href="{{ url_for('admin.bookings') }}">Marcações</a>
+      <a href="{{ url_for('admin.opening_hours') }}">Horários</a>
+      <a href="{{ url_for('admin.salons') }}">Salões</a><a href="{{ url_for('admin.staff') }}">Funcionárias</a>
+      <a href="{{ url_for('admin.services_admin') }}">Serviços</a>
+      {% if admin_user.can('waiting_list_view') or admin_user.can('waitlist') %}<a href="{{ url_for('admin.waiting_list') }}">Lista de Espera</a>{% endif %}
+      {% if admin_user.can('statistics_view') %}<a href="{{ url_for('admin.statistics') }}">Estatísticas</a>{% endif %}
     </nav>
     <form class="admin-logout" method="post" action="{{ url_for('admin.logout') }}">
       <button type="submit">Terminar sessão</button>
@@ -14,10 +20,22 @@
 {% endblock %}
 {% block content %}
   <h1>Painel de Administração</h1>
+  {% if admin_user.can('waiting_list_view') or admin_user.can('waitlist') %}<p><a class="admin-link primary admin-touch" href="{{ url_for('admin.waiting_list') }}">Gerir Lista de Espera</a></p>{% endif %}
+  <p class="admin-primary-cta">
+    <a class="admin-link primary admin-touch" href="{{ url_for('admin.booking_new') }}">
+      + Nova marcação
+    </a>
+  </p>
+  <p>
+    <a class="admin-link admin-touch" href="{{ url_for('admin.calendar') }}">
+      Abrir calendário de hoje
+    </a>
+  </p>
   <div class="admin-stat">
     <span>Marcações de hoje</span>
     <strong data-testid="bookings-today-count">{{ bookings_today_count }}</strong>
   </div>
+  {% if admin_user.can('statistics_view') %}<section class="admin-dashboard-statistics" aria-labelledby="dashboard-statistics-title"><h2 id="dashboard-statistics-title">Resumo de gestão</h2><div class="admin-stat-grid"><div class="admin-stat"><span>Valor previsto hoje</span><strong>{{ predicted_today }}</strong></div><div class="admin-stat"><span>Cancelamentos recentes</span><strong>{{ recent_cancellations }}</strong></div><div class="admin-stat"><span>Ocupação operacional hoje</span><strong>{{ occupancy_today~'%' if occupancy_today is not none else 'Sem disponibilidade' }}</strong></div><div class="admin-stat"><span>Lista de Espera ativa</span><strong>{{ active_waitlist }}</strong></div></div><p><a class="admin-link primary admin-touch" href="{{ url_for('admin.statistics',period='today') }}">Ver estatísticas</a></p></section>{% endif %}
 
   <p>
     <a class="admin-link primary" href="{{ url_for('admin.bookings') }}">

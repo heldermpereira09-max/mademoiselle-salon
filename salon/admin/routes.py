@@ -26,6 +26,7 @@ from ..booking_validation import (
     validate_booking_slot,
 )
 from ..booking_workflow import create_booking
+from ..admin_booking_notifications import notify_admin_new_booking_safely
 from ..consent_service import consent_authorized
 from ..booking_cancellation import cancel_booking as cancel_booking_service, notify_booking_cancellation
 from ..calendar_service import (
@@ -40,6 +41,7 @@ from ..customer_service import (
     normalize_search_text,
     refresh_customer_booking_metrics,
 )
+from ..phone_numbers import country_for_phone, phone_country_choices
 from ..email_policy import is_test_email_address
 from ..graph import (
     GraphError,
@@ -581,6 +583,38 @@ def booking_resync_outlook(booking_id):
     return redirect(url_for("admin.booking_detail", booking_id=booking.id))
 
 
+@admin.route("/bookings/<int:booking_id>/retry-admin-notification", methods=["POST"])
+@permission_required("booking_notification_retry", superadmin_only=True)
+def booking_retry_admin_notification(booking_id):
+    booking = _require_booking_salon(Booking.query.filter_by(id=booking_id).first_or_404())
+    administrator = get_current_admin()
+    if booking.booking_source != "website":
+        audit_event("admin_new_booking_notification_manual_retry", "denied", administrator,
+                    "booking", booking.id, new={"reason": "not_public_booking"})
+        abort(400, description="A notificação aplica-se apenas a marcações públicas.")
+    if request.form.get("confirmed") != "yes":
+        audit_event("admin_new_booking_notification_manual_retry", "denied", administrator,
+                    "booking", booking.id, new={"reason": "confirmation_required"})
+        abort(400, description="Confirmação obrigatória.")
+    if booking.admin_notification_status == "sent":
+        audit_event("admin_new_booking_notification_manual_retry", "denied", administrator,
+                    "booking", booking.id, new={"reason": "already_sent"})
+        flash("A notificação interna já foi enviada; não foi criado um duplicado.", "warning")
+        return redirect(url_for("admin.booking_detail", booking_id=booking.id))
+    if booking.admin_notification_status not in ("pending", "failed", "not_configured"):
+        audit_event("admin_new_booking_notification_manual_retry", "denied", administrator,
+                    "booking", booking.id, new={"reason": "state_not_retryable"})
+        abort(400, description="O estado atual não permite reenvio.")
+    status = notify_admin_new_booking_safely(
+        booking, administrator=administrator, manual=True)
+    flash(
+        "Notificação interna enviada." if status == "sent"
+        else "Não foi possível enviar; o estado ficou guardado para diagnóstico.",
+        "success" if status == "sent" else "warning",
+    )
+    return redirect(url_for("admin.booking_detail", booking_id=booking.id))
+
+
 @admin.route("/bookings/<int:booking_id>/resend-cancellation", methods=["POST"])
 @permission_required("booking_cancel")
 def booking_resend_cancellation(booking_id):
@@ -631,6 +665,7 @@ def _booking_new_form(
         outside_opening_hours=outside_opening_hours,
         blocked_slot=blocked_slot,
         today=datetime.now(ZoneInfo("Europe/Lisbon")).date().isoformat(),
+        phone_countries=phone_country_choices("pt"),
     )
 
 
@@ -643,6 +678,7 @@ def _customer_search_payload(customer):
         "id": customer.id,
         "name": customer.name,
         "phone": customer.phone,
+        "phone_country": country_for_phone(customer.phone),
         "email": customer.email or "",
         "language": customer.preferred_language or "pt",
         "last_visit": (
@@ -760,6 +796,7 @@ def booking_new():
 
     client_name = form.get("client_name", "").strip()
     client_phone = form.get("client_phone", "").strip()
+    phone_country = form.get("phone_country", "PT")
     client_email = form.get("client_email", "").strip()
     language = form.get("language", "pt")
     if customer is not None:
@@ -773,12 +810,16 @@ def booking_new():
             "warning",
         )
 
-    normalized_phone = normalize_phone(client_phone)
+    normalized_phone = normalize_phone(client_phone, phone_country)
 
     if not client_name:
         errors["client_name"] = "Introduza o nome da cliente."
     if not valid_phone(client_phone) or not normalized_phone:
-        errors["client_phone"] = "Introduza um telefone válido."
+        errors["client_phone"] = (
+            "O número não é válido para o país selecionado."
+            if not client_phone.startswith(("+", "00"))
+            else "Introduza um número de telemóvel válido."
+        )
     if not valid_email(client_email):
         errors["client_email"] = "Introduza um email válido."
     if language not in ("pt", "en"):
@@ -892,6 +933,7 @@ def booking_new():
             customer=customer,
             client_name=client_name,
             client_phone=client_phone,
+            phone_country=phone_country,
             client_email=client_email,
             language=language,
             appointment_date=appointment_date,
@@ -902,6 +944,7 @@ def booking_new():
             ignore_salon_blocks=block_override,
             consent_choices=None,
             operational_channels=None,
+            booking_source="admin",
         )
     except SQLAlchemyError:
         db.session.rollback()
@@ -951,6 +994,7 @@ def _booking_edit_form(
         blocked_slot=blocked_slot,
         return_to=return_to,
         quarter_hour_options=QUARTER_HOUR_OPTIONS,
+        phone_countries=phone_country_choices("pt"),
     )
 
 
@@ -1021,6 +1065,8 @@ def booking_edit(booking_id):
             "notes": booking.notes or "",
             "staff_member_id": str(booking.staff_member_id or ""),
             "resource_ids": [item.resource_id for item in booking.resources],
+            "client_phone": booking.client_phone,
+            "phone_country": country_for_phone(booking.client_phone),
         }
         flags = _outside_schedule_flags(
             booking.salon,
@@ -1052,7 +1098,13 @@ def booking_edit(booking_id):
         "appointment_time", ""
     ).strip()
     notes = request.form.get("notes", "").strip()
+    client_phone = request.form.get("client_phone", booking.client_phone).strip()
+    phone_country = request.form.get("phone_country", country_for_phone(booking.client_phone))
+    normalized_phone = normalize_phone(client_phone, phone_country)
     errors = []
+
+    if not normalized_phone:
+        errors.append("Introduza um número de telemóvel válido.")
 
     if salon is None:
         errors.append("Selecione um salão válido.")
@@ -1215,6 +1267,10 @@ def booking_edit(booking_id):
         booking.appointment_date = appointment_date
         booking.appointment_time = appointment_time
         booking.notes = notes
+        booking.client_phone = normalized_phone
+        if booking.customer:
+            booking.customer.phone = normalized_phone
+            booking.customer.phone_normalized = normalized_phone
         booking.outlook_sync_status = "pending_sync"
         booking.outlook_sync_error = None
         refresh_customer_booking_metrics(booking.customer)

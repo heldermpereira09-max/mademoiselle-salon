@@ -29,7 +29,7 @@
   {% endif %}
 
   <form
-    class="admin-form"
+    class="admin-form admin-booking-form"
     method="post"
     action="{{ url_for('admin.booking_edit', booking_id=booking.id) }}">
     {% if return_to %}
@@ -51,8 +51,17 @@
         </select>
       </div>
       <div class="admin-field">
-        <label>Telefone</label>
-        <div class="admin-readonly">{{ booking.client_phone }}</div>
+        <label for="client_phone">Telefone</label>
+        <div class="admin-phone-input-group">
+          <label class="sr-only" for="phone_country">País do telefone</label>
+          <input class="admin-phone-country-search" type="search" enterkeyhint="done" role="combobox" autocomplete="off" aria-autocomplete="list" aria-expanded="false" data-phone-country-search aria-controls="admin_phone_country_results" data-country-select="phone_country" placeholder="Pesquisar país ou +351" aria-label="Pesquisar país ou indicativo">
+          <div id="admin_phone_country_results" class="admin-phone-country-results" role="listbox" hidden></div><small data-phone-country-empty role="status" aria-live="polite" hidden>Nenhum país encontrado.</small>
+          <select id="phone_country" name="phone_country" autocomplete="country" aria-label="País do telefone">
+            <optgroup label="Mais utilizados">{% for country in phone_countries if country.popular %}<option value="{{ country.code }}" {% if form_data.get('phone_country', 'PT') == country.code %}selected{% endif %}>{{ country.flag }} {{ country.name }} {{ country.calling_code }}</option>{% endfor %}</optgroup>
+            <optgroup label="Todos os países e regiões">{% for country in phone_countries if not country.popular %}<option value="{{ country.code }}" {% if form_data.get('phone_country', 'PT') == country.code %}selected{% endif %}>{{ country.flag }} {{ country.name }} {{ country.calling_code }}</option>{% endfor %}</optgroup>
+          </select>
+          <input id="client_phone" name="client_phone" type="tel" inputmode="tel" autocomplete="tel" value="{{ form_data.get('client_phone', booking.client_phone) }}" required>
+        </div>
       </div>
       <div class="admin-field">
         <label>Email</label>

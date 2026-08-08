@@ -62,10 +62,11 @@ def create_entry(*, salon, service, name, phone, email="", language="pt",
                  contact_consent=False, preferred_staff=None, any_salon=False,
                  notes="", priority=0, preferences=None, customer=None,
                  valid_until=None, contact_channel="whatsapp",
-                 preference_mode="single_date", update_existing=False):
+                 preference_mode="single_date", update_existing=False,
+                 phone_country="PT"):
     if not contact_consent:
         raise ValueError("É necessário consentimento para receber ofertas.")
-    phone = normalize_phone(phone)
+    phone = normalize_phone(phone, phone_country)
     if not phone:
         raise ValueError("Telefone inválido.")
     customer = customer or resolve_customer(name=name, phone=phone, email=email, language=language)

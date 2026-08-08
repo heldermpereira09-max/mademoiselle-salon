@@ -17,6 +17,23 @@
   {% if outside_opening_hours or outside_habitual_hours %}<dt>Horário</dt><dd>{% if outside_opening_hours %}<span class="admin-badge admin-badge-danger">Fora do horário de funcionamento</span>{% endif %} {% if outside_habitual_hours %}<span class="admin-badge admin-badge-warning">Fora do horário de marcações online</span>{% endif %}</dd>{% endif %}
   <dt>Observações</dt><dd>{{ booking.notes or '—' }}</dd>
 </dl>
+<section class="admin-sync-status" aria-labelledby="admin-notification-title">
+  <h2 id="admin-notification-title">Notificação interna</h2>
+  <dl class="admin-detail">
+    <dt>Estado</dt><dd>{{ booking.admin_notification_status or 'Pendente' }}</dd>
+    <dt>Canal</dt><dd>{{ booking.admin_notification_channel or 'Nenhum' }}</dd>
+    <dt>Última tentativa</dt><dd>{{ booking.admin_notification_attempted_at|lisbon_datetime }}</dd>
+    <dt>Enviado em</dt><dd>{{ booking.admin_notification_sent_at|lisbon_datetime }}</dd>
+    {% if booking.admin_notification_error %}<dt>Último erro</dt><dd role="alert">{{ booking.admin_notification_error }}</dd>{% endif %}
+  </dl>
+  {% if admin_user.is_superadmin and booking.booking_source == 'website' and booking.admin_notification_status in ('pending','failed','not_configured') %}
+  <form method="post" action="{{ url_for('admin.booking_retry_admin_notification',booking_id=booking.id) }}" data-confirm-submit="Voltar a enviar a notificação interna à Administradora Principal?">
+    <input type="hidden" name="csrf_token" value="{{ admin_csrf_token() }}">
+    <input type="hidden" name="confirmed" value="yes">
+    <button>Voltar a enviar notificação</button>
+  </form>
+  {% endif %}
+</section>
 {% if booking.cancelled_by %}
 <section class="admin-sync-status" aria-labelledby="cancellation-notification-title"><h2 id="cancellation-notification-title">Notificação do cancelamento</h2><dl class="admin-detail"><dt>Estado</dt><dd>{{ booking.cancellation_notification_status or 'Não tentada' }}</dd><dt>Canal</dt><dd>{{ booking.cancellation_notification_channel or 'Nenhum' }}</dd><dt>Tentada em</dt><dd>{{ booking.cancellation_notification_attempted_at|lisbon_datetime }}</dd><dt>Fallback</dt><dd>{{ 'Sim' if booking.cancellation_notification_fallback else 'Não' }}</dd><dt>Último erro</dt><dd>{{ booking.cancellation_notification_error or '—' }}</dd></dl>{% if admin_user.can('booking_cancel') %}<form method="post" action="{{ url_for('admin.booking_resend_cancellation',booking_id=booking.id) }}" data-confirm-submit="Reenviar a notificação de cancelamento?"><button>Reenviar notificação</button></form>{% endif %}</section>
 <section class="admin-sync-status"><h2>Cancelamento no Outlook</h2><p>{{ {'removed':'Evento removido','no_event':'Sem evento associado','failed':'Falhou'}[booking.cancellation_outlook_status] if booking.cancellation_outlook_status else 'Estado antigo não registado' }}</p>{% if booking.cancellation_outlook_attempted_at %}<p>Tentativa: {{ booking.cancellation_outlook_attempted_at|lisbon_datetime }}</p>{% endif %}{% if booking.cancellation_outlook_error %}<p role="alert">{{ booking.cancellation_outlook_error }}</p>{% endif %}</section>

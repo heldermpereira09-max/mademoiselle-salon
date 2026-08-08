@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+import hashlib
 
 from flask import current_app
 
@@ -43,8 +44,11 @@ def create_booking(
     consent_source="website",
     consent_administrator=None,
     operational_channels=None,
+    phone_country="PT",
+    submission_token=None,
+    booking_source="website",
 ):
-    client_phone = normalize_phone(client_phone)
+    client_phone = normalize_phone(client_phone, phone_country)
     if customer is None:
         customer = resolve_customer(
             name=client_name,
@@ -62,6 +66,8 @@ def create_booking(
         client_name=client_name,
         client_email=client_email or None,
         client_phone=client_phone,
+        submission_token_hash=hashlib.sha256(submission_token.encode()).hexdigest() if submission_token else None,
+        booking_source=booking_source,
         service=service,
         service_price=service.price,
         service_duration_minutes=staff_service_duration(staff_member, service) if staff_member else service.duration_minutes,
@@ -71,6 +77,8 @@ def create_booking(
         notes=notes,
         status="pending",
         outlook_sync_status="pending_sync",
+        admin_notification_status="pending" if booking_source == "website" else "skipped",
+        admin_notification_error=None if booking_source == "website" else "Não aplicável à criação administrativa.",
     )
     record_customer_booking(customer, booking)
     db.session.add(booking)
@@ -82,7 +90,7 @@ def create_booking(
     db.session.commit()
     from .booking_cancellation import cancellation_url, create_cancellation_token
     from .communication_preferences import create_preference_token, preference_url
-    cancellation_token = create_cancellation_token(booking)
+    cancellation_token = create_cancellation_token(booking, raw_token=submission_token)
     if current_app.config.get("BOOKING_CANCEL_ENABLED", False):
         booking.public_cancellation_url = cancellation_url(cancellation_token)
     preference_token = create_preference_token(booking.customer)

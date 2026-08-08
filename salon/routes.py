@@ -1,7 +1,11 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, session, jsonify, current_app, abort
 from email.message import EmailMessage
+import hashlib
 import os
+import re
+import secrets
 import smtplib
+from sqlalchemy.exc import IntegrityError
 from .app import db
 from .graph import (
     GraphError,
@@ -11,6 +15,7 @@ from .models.models import Customer, Salon, ServiceCategory, Service, Booking, S
 from .staff_availability import choose_staff, salon_block_conflict, staff_service_duration, validate_staff_assignment
 from .booking_workflow import create_booking
 from .customer_service import normalize_phone
+from .phone_numbers import country_for_phone, phone_country_choices
 from .email_policy import is_test_email_address
 from .public_contact import PUBLIC_CONTACT, salon_map_urls
 from .waiting_list_service import accept_offer, create_entry
@@ -31,6 +36,29 @@ from datetime import datetime, date, time, timedelta
 from zoneinfo import ZoneInfo
 
 main = Blueprint("main", __name__)
+
+
+@main.post("/api/validate-phone")
+def validate_phone_public():
+    phone = request.form.get("phone", "").strip()
+    country = request.form.get("country", "PT")
+    normalized = normalize_phone(phone, country)
+    international = phone.startswith(("+", "00"))
+    message = None
+    if not normalized:
+        message = (
+            "O número não é válido para o país selecionado."
+            if get_lang() == "pt" and not international else
+            "The phone number is not valid for the selected country."
+            if get_lang() == "en" and not international else
+            "Introduza um número de telemóvel válido."
+            if get_lang() == "pt" else "Enter a valid mobile phone number."
+        )
+    return {
+        "valid": bool(normalized), "normalized": normalized or None,
+        "region": country_for_phone(normalized) if normalized and international else None,
+        "message": message,
+    }
 
 @main.route("/communication-preferences/<token>", methods=["GET", "POST"])
 def communication_preferences(token):
@@ -146,14 +174,16 @@ def waiting_list_join():
             channels={request.form.get("contact_channel")}
         if not channels or not channels <= {"whatsapp","email"}:
             raise ValueError("Para podermos avisar quando surgir uma vaga, selecione pelo menos uma forma de contacto.")
-        phone=normalize_phone(request.form.get("client_phone", ""))
+        phone_country = request.form.get("phone_country", "PT")
+        phone=normalize_phone(request.form.get("client_phone", ""), phone_country)
         email=request.form.get("client_email", "").strip()
         if "whatsapp" in channels and not phone: raise ValueError("O WhatsApp exige um telefone válido.")
         if "email" in channels and not (email and "@" in email and "." in email.rsplit("@",1)[-1]):
             raise ValueError("O email exige um endereço válido.")
         entry = create_entry(
             salon=salon, service=service, name=request.form.get("client_name", ""),
-            phone=request.form.get("client_phone", ""), email=request.form.get("client_email", ""),
+            phone=request.form.get("client_phone", ""), phone_country=phone_country,
+            email=request.form.get("client_email", ""),
             language=get_lang(), contact_consent=request.form.get("contact_consent") == "yes",
             notes=request.form.get("notes", ""), preferences=preferences,
             preferred_staff=preferred_staff,valid_until=end_date,
@@ -445,6 +475,21 @@ def book():
             )
         )
 
+    submission_token = (
+        request.form.get("submission_token", "").strip() or secrets.token_urlsafe(32)
+        if request.method == "POST"
+        else secrets.token_urlsafe(32)
+    )
+    if not re.fullmatch(r"[A-Za-z0-9_-]{40,80}", submission_token):
+        abort(400)
+    if request.method == "POST":
+        token_hash = hashlib.sha256(submission_token.encode()).hexdigest()
+        existing_submission = Booking.query.filter_by(submission_token_hash=token_hash).first()
+        if existing_submission is not None:
+            if existing_submission.salon_id != salon.id:
+                abort(404)
+            return redirect(url_for("main.booking_success", public_token=submission_token))
+
     categories = (
         ServiceCategory.query
         .filter_by(salon_id=salon.id, is_active=True)
@@ -481,6 +526,8 @@ def book():
                 "warning",
             )
         client_phone = request.form.get("client_phone", "").strip()
+        phone_country = request.form.get("phone_country", "PT")
+        normalized_phone = normalize_phone(client_phone, phone_country)
 
         service_id = request.form.get("service_id", type=int)
 
@@ -509,19 +556,23 @@ def book():
 
         if not client_phone:
             errors.append("Phone is required.")
-        elif not normalize_phone(client_phone):
+        elif not normalized_phone:
             errors.append(
-                "Introduza um telefone válido."
+                ("O número não é válido para o país selecionado."
+                 if not client_phone.startswith(("+", "00"))
+                 else "Introduza um número de telemóvel válido.")
                 if lang == "pt"
-                else "Please enter a valid phone number."
+                else ("The phone number is not valid for the selected country."
+                      if not client_phone.startswith(("+", "00"))
+                      else "Enter a valid mobile phone number.")
             )
 
         email_valid=bool(client_email and "@" in client_email and "." in client_email.rsplit("@",1)[-1])
         marketing_enabled=request.form.get("marketing_consent")=="yes"
         marketing_channels=set(request.form.getlist("marketing_channels")) if marketing_enabled else set()
         if marketing_enabled and not marketing_channels:
-            if normalize_phone(client_phone) and not email_valid: marketing_channels={"whatsapp"}
-            elif email_valid and not normalize_phone(client_phone): marketing_channels={"email"}
+            if normalized_phone and not email_valid: marketing_channels={"whatsapp"}
+            elif email_valid and not normalized_phone: marketing_channels={"email"}
         booking_consent_choices={
             "whatsapp":"granted",
             "email":"granted" if email_valid else "denied",
@@ -531,10 +582,10 @@ def book():
             "review":"granted",
         }
         operational_channels = None
-        if request.form.get("booking_consent_form_present") == "yes":
+        if request.form.get("booking_consent_form_present") == "yes" and normalized_phone:
             # A public phone/email match is not authenticated identity.
             consent_errors, effective = validate_booking_consents(None, booking_consent_choices,
-                phone=normalize_phone(client_phone), email=client_email, allow_unchanged=False)
+                phone=normalized_phone, email=client_email, allow_unchanged=False)
             errors.extend(consent_errors)
             operational_channels = {"whatsapp": effective.get("whatsapp",False), "email": effective.get("email",False)}
 
@@ -592,6 +643,8 @@ def book():
                 form_data=request.form,
                 today=date.today().isoformat(),
                 staff_members=StaffMember.query.filter_by(is_active=True).order_by(StaffMember.name).all(),
+                phone_countries=phone_country_choices(get_lang()),
+                submission_token=submission_token,
             )
 
         slot_start = datetime.combine(appt_date, appt_time)
@@ -703,24 +756,34 @@ def book():
                 form_data=request.form,
                 today=date.today().isoformat(),
                 staff_members=StaffMember.query.filter_by(is_active=True).order_by(StaffMember.name).all(),
+                phone_countries=phone_country_choices(lang),
+                submission_token=submission_token,
             )
 
-        creation = create_booking(
-            salon=salon,
-            service=service,
-            client_name=client_name,
-            client_email=client_email,
-            client_phone=client_phone,
-            language=lang,
-            appointment_date=appt_date,
-            appointment_time=appt_time,
-            notes=notes,
-            staff_member=staff_member,
-            consent_choices=booking_consent_choices if request.form.get("booking_consent_form_present") == "yes" else None,
-            consent_source="website",
-            operational_channels=operational_channels,
-        )
+        try:
+            creation = create_booking(
+                salon=salon, service=service, client_name=client_name,
+                client_email=client_email, client_phone=client_phone,
+                phone_country=phone_country, language=lang,
+                appointment_date=appt_date, appointment_time=appt_time,
+                notes=notes, staff_member=staff_member,
+                consent_choices=booking_consent_choices if request.form.get("booking_consent_form_present") == "yes" else None,
+                consent_source="website", operational_channels=operational_channels,
+                submission_token=submission_token,
+            )
+        except IntegrityError:
+            db.session.rollback()
+            existing_submission = Booking.query.filter_by(
+                submission_token_hash=hashlib.sha256(submission_token.encode()).hexdigest()
+            ).first()
+            if existing_submission is None:
+                raise
+            from .admin_booking_notifications import notify_admin_new_booking_safely
+            notify_admin_new_booking_safely(existing_submission)
+            return redirect(url_for("main.booking_success", public_token=submission_token))
         booking = creation.booking
+        from .admin_booking_notifications import notify_admin_new_booking_safely
+        notify_admin_new_booking_safely(booking)
         if not creation.outlook_synced:
             flash(
                 "A marcação foi registada, mas a sincronização com o calendário ficou pendente."
@@ -751,6 +814,8 @@ def book():
         form_data={},
         today=date.today().isoformat(),
         staff_members=StaffMember.query.filter_by(is_active=True).order_by(StaffMember.name).all(),
+        phone_countries=phone_country_choices(get_lang()),
+        submission_token=submission_token,
     )
 
 

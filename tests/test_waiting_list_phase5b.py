@@ -80,7 +80,7 @@ def test_cli_commands_report_summary(app):
     runner = app.test_cli_runner()
     with app.app_context():
         salon, service, _ = setup_data()
-        add_entry(salon, service, "Cliente", "944444444")
+        add_entry(salon, service, "Cliente", "912344444")
     assert runner.invoke(args=["waiting-list-scan"]).exit_code == 0
     assert "ofertas criadas" in runner.invoke(args=["waiting-list-scan"]).output
     assert runner.invoke(args=["waiting-list-process-expired"]).exit_code == 0
@@ -89,7 +89,7 @@ def test_cli_commands_report_summary(app):
 def test_calendar_indicator_and_mobile_bottom_sheet(app, client):
     with app.app_context():
         salon, service, _ = setup_data()
-        add_entry(salon, service, "Cliente", "955555555")
+        add_entry(salon, service, "Cliente", "912355555")
         admin = AdminUser(name="Admin", email="admin@x.pt", role="superadmin", password_hash="x")
         db.session.add(admin); db.session.commit()
         admin_id = admin.id

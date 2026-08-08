@@ -68,7 +68,7 @@
       </div>
 
       <div class="success-actions">
-        {% if cancellation_url %}<a href="{{ cancellation_url }}" class="btn btn-outline">Cancelar marcação</a>{% endif %}
+        {% if cancellation_url %}<a href="{{ cancellation_url }}" class="btn btn-outline">{% if lang == 'pt' %}Cancelar marcação{% else %}Cancel booking{% endif %}</a>{% endif %}
         <a href="{{ url_for('main.book') }}" class="btn btn-outline">
           {{ _("New Booking") }}
         </a>

@@ -9,6 +9,7 @@ dependencies = [
     "flask-migrate>=4.1.0",
     "flask-sqlalchemy>=3.1.1",
     "gunicorn>=26.0.0",
+    "phonenumbers>=9.0.36",
     "python-dotenv>=1.2.2",
     "requests>=2.31.0",
     "pytest>=8.0.0",
@@ -16,4 +17,4 @@ dependencies = [
 ]
 
 [tool.pytest.ini_options]
-norecursedirs = ["tmp"]
+norecursedirs = ["tmp", ".pytest_cache", ".tmp-*"]

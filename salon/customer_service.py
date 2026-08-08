@@ -1,24 +1,8 @@
-import re
 import unicodedata
 from decimal import Decimal
 
 from .models.models import Customer
-
-
-def normalize_phone(phone):
-    """Return a stable E.164-like value for local and explicit international numbers."""
-    value = (phone or "").strip()
-    digits = re.sub(r"\D", "", value)
-
-    if digits.startswith("00"):
-        return f"+{digits[2:]}"
-    if value.startswith("+"):
-        return f"+{digits}"
-    if len(digits) == 9:
-        return f"+351{digits}"
-    if 10 <= len(digits) <= 15:
-        return f"+{digits}"
-    return ""
+from .phone_numbers import normalize_phone
 
 
 def normalize_search_text(value):

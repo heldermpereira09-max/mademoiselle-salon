@@ -584,6 +584,8 @@ class Booking(db.Model):
     client_name = db.Column(db.String(100), nullable=False)
     client_email = db.Column(db.String(150), nullable=True)
     client_phone = db.Column(db.String(30), nullable=False)
+    submission_token_hash = db.Column(db.String(64), unique=True, index=True)
+    booking_source = db.Column(db.String(20), nullable=False, default="website", index=True)
 
     salon_id = db.Column(
         db.Integer,
@@ -613,6 +615,12 @@ class Booking(db.Model):
     outlook_sync_status = db.Column(db.String(30), nullable=False, default="pending_sync", index=True)
     outlook_sync_attempted_at = db.Column(db.DateTime)
     outlook_sync_error = db.Column(db.String(500))
+    admin_notification_status = db.Column(db.String(30), nullable=False, default="pending", index=True)
+    admin_notification_channel = db.Column(db.String(20))
+    admin_notification_attempts = db.Column(db.Integer, nullable=False, default=0)
+    admin_notification_attempted_at = db.Column(db.DateTime)
+    admin_notification_sent_at = db.Column(db.DateTime)
+    admin_notification_error = db.Column(db.String(500))
     whatsapp_reminder_sent_at = db.Column(db.DateTime, nullable=True)
     whatsapp_review_request_sent_at = db.Column(db.DateTime, nullable=True)
     cancellation_token_hash = db.Column(db.String(64), unique=True, index=True)

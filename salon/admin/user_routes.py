@@ -46,6 +46,7 @@ PERMISSIONS = (
     ("statistics_customers", "Ver indicadores de clientes"),
     ("statistics_staff", "Ver indicadores de funcionárias"),
     ("statistics_export", "Exportar estatísticas"),
+    ("booking_notification_retry", "Reenviar notificações internas"),
 )
 PERMISSION_KEYS = {key for key, _ in PERMISSIONS}
 

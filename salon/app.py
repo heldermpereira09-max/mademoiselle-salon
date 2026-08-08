@@ -162,6 +162,16 @@ def create_app(test_config=None):
     app.config.setdefault("BOOKING_CANCEL_TOKEN_TTL_HOURS", booking_cancel_ttl)
     app.config.setdefault("BOOKING_CANCEL_RATE_LIMIT", os.environ.get("BOOKING_CANCEL_RATE_LIMIT", "10/minute"))
     app.config.setdefault("BOOKING_CANCEL_PUBLIC_BASE_URL", os.environ.get("BOOKING_CANCEL_PUBLIC_BASE_URL", "").rstrip("/"))
+    app.config.setdefault("BOOKING_ADMIN_NOTIFICATIONS_ENABLED",
+        os.environ.get("BOOKING_ADMIN_NOTIFICATIONS_ENABLED", "false").lower() in enabled_values)
+    app.config.setdefault("BOOKING_ADMIN_NOTIFICATION_PHONE",
+        os.environ.get("BOOKING_ADMIN_NOTIFICATION_PHONE", "").strip())
+    app.config.setdefault("BOOKING_ADMIN_NOTIFICATION_EMAIL",
+        os.environ.get("BOOKING_ADMIN_NOTIFICATION_EMAIL", "").strip())
+    app.config.setdefault("ADMIN_PUBLIC_BASE_URL",
+        os.environ.get("ADMIN_PUBLIC_BASE_URL", "").rstrip("/"))
+    app.config.setdefault("WHATSAPP_ADMIN_NEW_BOOKING_TEMPLATE_PT",
+        os.environ.get("WHATSAPP_ADMIN_NEW_BOOKING_TEMPLATE_PT", "").strip())
     app.config.setdefault("SALON_BLOCKS_USE_GLOBAL_CALENDAR",
         os.environ.get("SALON_BLOCKS_USE_GLOBAL_CALENDAR", "false").lower() in enabled_values)
     try:

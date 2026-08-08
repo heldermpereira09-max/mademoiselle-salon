@@ -1,4 +1,5 @@
 import os
+from html import escape
 from datetime import date, datetime, time, timedelta, timezone
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -471,6 +472,28 @@ def send_confirmation_email(
             prompt, label = "Pretende receber novidades e promoções?", "Escolher preferências"
         body += f'<p>{prompt} <a href="{communication_preferences_url}">{label}</a></p>'
     return _send_html_email(recipient, subject, body)
+
+
+def send_admin_new_booking_email(*, recipient, booking, detail_url=None):
+    """Send the internal new-booking fallback to the explicitly configured address."""
+    if not recipient:
+        return False
+    staff_name = booking.staff_member.name if booking.staff_member else "Sem preferência"
+    rows = (
+        ("Cliente", booking.client_name), ("Serviço", booking.service.name_pt),
+        ("Salão", booking.salon.name),
+        ("Data", booking.appointment_date.strftime("%d/%m/%Y")),
+        ("Hora", booking.appointment_time.strftime("%H:%M")),
+        ("Funcionária", staff_name), ("Telefone", booking.client_phone),
+    )
+    body = "<h1>Nova marcação</h1>" + "".join(
+        f"<p><strong>{label}:</strong> {escape(str(value))}</p>" for label, value in rows
+    )
+    if booking.client_email:
+        body += f"<p><strong>Email:</strong> {escape(booking.client_email)}</p>"
+    if detail_url:
+        body += f'<p><a href="{escape(detail_url, quote=True)}">Ver marcação</a></p>'
+    return _send_html_email(recipient, "Nova marcação — Mademoiselle", body)
 
 
 def send_booking_updated_email(

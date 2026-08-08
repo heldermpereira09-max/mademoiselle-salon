@@ -44,13 +44,21 @@ def test_rendered_booking_javascript_has_one_booking_form_declaration_and_parses
 def test_booking_validation_summary_focus_and_scroll_are_initialized(app,client):
     with app.app_context():html=rendered_book(client)
     assert "bookingErrorSummary" in html and "bookingI18n.reviewErrors" in html
-    assert "invalid.focus({preventScroll:true})" in html
-    assert "invalid.scrollIntoView" in html and "prefers-reduced-motion" in html
+    assert "firstError.field.focus({preventScroll:true})" in html
+    assert "scrollToValidationField(firstError.field)" in html
+    assert "window.scrollTo" in html and "prefers-reduced-motion" in html
+    assert "scheduleValidationCorrection(invalid)" in html
+    assert "window.visualViewport" in html
+    assert "summary.scrollIntoView" not in html
+    assert "invalid.scrollIntoView" not in html
 
 
 def test_date_change_initializes_availability_and_renders_all_outcomes(app,client):
     with app.app_context():html=rendered_book(client)
-    assert 'if (dateInput && timeSelect) dateInput.addEventListener("change", loadTimes);' in html
+    assert 'dateInput.addEventListener("change", () =>' in html
+    assert "const preservedTime = timeSelect.dataset.preservedValue || timeSelect.value" in html
+    assert "timeSelect.value = preservedTime" in html
+    assert "if (dateInput?.value && getSelectedServiceId()) loadTimes()" in html
     assert "fetch(`/api/available-times?date=${date}&service_id=${serviceId}${staffQuery}`, {signal: requestState.signal})" in html
     assert "fetch(`/api/nearest-available-times?date=${date}&service_id=${serviceId}${staffQuery}`, {signal: requestState.signal})" in html
     assert "slots.forEach" in html and "timeSelect.appendChild(opt)" in html
@@ -64,7 +72,7 @@ def test_date_change_initializes_availability_and_renders_all_outcomes(app,clien
 def test_optional_waiting_list_absence_cannot_stop_core_initialization(app,client):
     with app.app_context():html=rendered_book(client)
     open_guard=html.index("if (waitingForm) waitingForm.addEventListener")
-    date_listener=html.index('dateInput.addEventListener("change", loadTimes)')
+    date_listener=html.index('dateInput.addEventListener("change", () =>')
     assert open_guard < date_listener
     assert "if (!dateInput || !timeSelect) return;" in html
     assert "if (panel) panel.hidden = true" in html

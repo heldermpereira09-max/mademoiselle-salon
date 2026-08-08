@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import click
 import requests
 from flask import current_app, has_app_context
+from .phone_numbers import normalize_phone
 from flask.cli import with_appcontext
 
 
@@ -83,33 +84,8 @@ def whatsapp_enabled():
 
 def normalize_whatsapp_number(value):
     """Normaliza um telefone para algarismos em formato internacional."""
-    raw = str(value or "").strip()
-    if not raw:
-        return None
-
-    digits = re.sub(r"\D", "", raw)
-    if raw.startswith("00"):
-        digits = digits[2:]
-
-    if len(digits) == 9 and digits.startswith("9"):
-        return f"351{digits}"
-
-    if (
-        len(digits) == 12
-        and digits.startswith("351")
-        and digits[3] == "9"
-    ):
-        return digits
-
-    is_explicit_international = raw.startswith(("+", "00"))
-    looks_like_country_code = 8 <= len(digits) <= 15 and not digits.startswith("0")
-    if (is_explicit_international or looks_like_country_code) and (
-        8 <= len(digits) <= 15
-        and not digits.startswith("0")
-    ):
-        return digits
-
-    return None
+    normalized = normalize_phone(value)
+    return normalized.lstrip("+") if normalized else None
 
 
 def _masked_number(number):
@@ -424,6 +400,30 @@ def send_booking_cancellation_whatsapp(booking):
         body_parameters=[booking.client_name, booking.service.name(language),
                          appointment.strftime("%d/%m/%Y"), appointment.strftime("%H:%M"),
                          booking.salon.name],
+    )
+
+
+def send_admin_new_booking_whatsapp(booking, *, recipient, template_name, detail_url=None):
+    """Send the dedicated operational template to the configured administrator."""
+    if not recipient:
+        return WhatsAppResult.ignored("Destinatário interno WhatsApp não configurado.")
+    if not template_name:
+        return WhatsAppResult.ignored("Template interno de nova marcação não configurado.")
+    return send_template_message(
+        recipient=recipient,
+        template_name=template_name,
+        language_code="pt_PT",
+        body_parameters=[
+            booking.client_name,
+            booking.service.name_pt,
+            booking.salon.name,
+            booking.appointment_date.strftime("%d/%m/%Y"),
+            booking.appointment_time.strftime("%H:%M"),
+            booking.staff_member.name if booking.staff_member else "Sem preferência",
+            booking.client_phone,
+            booking.client_email or "—",
+            detail_url or "—",
+        ],
     )
 
 

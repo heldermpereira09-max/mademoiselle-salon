@@ -261,12 +261,35 @@ def test_admin_rejects_invalid_contact_and_service(app, client):
     response = client.post("/admin/bookings/new", data=data)
     content = response.get_data(as_text=True)
     assert response.status_code == 200
-    assert "telefone válido" in content
+    assert "não é válido para o país selecionado" in content
     assert "email válido" in content
     assert "serviço válido" in content
     assert "Marcação criada com sucesso." not in content
     with app.app_context():
         assert Booking.query.count() == 0
+
+
+def test_admin_stores_selected_uk_country_in_e164(app, client):
+    with app.app_context():
+        _authenticate(client)
+        salon, service = _catalog()
+        data = _valid_data(
+            salon.id, service.id, client_phone="7700900123",
+            phone_country="GB", client_email="",
+        )
+    with (
+        patch("salon.booking_validation.get_calendar_events", return_value=[]),
+        patch("salon.booking_workflow.create_calendar_event", return_value="uk-event"),
+        patch(
+            "salon.booking_workflow.send_booking_confirmation_whatsapp",
+            return_value=WhatsAppResult.failure("disabled"),
+        ),
+    ):
+        response = client.post("/admin/bookings/new", data=data)
+    assert response.status_code == 302
+    with app.app_context():
+        assert Booking.query.one().client_phone == "+447700900123"
+        assert Customer.query.one().phone_normalized == "+447700900123"
 
 
 def test_admin_ignores_legacy_communication_fields_for_new_customer(app, client):

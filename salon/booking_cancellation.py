@@ -35,10 +35,10 @@ def audit(action, result="success", booking=None, ip=None, details=None):
     ))
 
 
-def create_cancellation_token(booking, *, renew=False):
+def create_cancellation_token(booking, *, renew=False, raw_token=None):
     if booking.cancellation_token_hash and not renew and booking.cancellation_token_used_at is None:
         return None
-    raw = secrets.token_urlsafe(48)
+    raw = raw_token or secrets.token_urlsafe(48)
     booking.cancellation_token_hash = hashlib.sha256(raw.encode()).hexdigest()
     booking.cancellation_token_expires_at = datetime.utcnow() + timedelta(
         hours=current_app.config.get("BOOKING_CANCEL_TOKEN_TTL_HOURS", 168))

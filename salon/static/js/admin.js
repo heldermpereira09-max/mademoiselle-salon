@@ -1,4 +1,34 @@
 document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("[data-phone-country-search]").forEach((search) => {
+    const select = document.getElementById(search.dataset.countrySelect);
+    const results = document.getElementById(search.getAttribute("aria-controls"));
+    const empty = search.parentElement.querySelector("[data-phone-country-empty]");
+    if (!select || !results) return;
+    const options = Array.from(select.options);
+    const normalized = (value) => value.toLocaleLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const close = () => { results.hidden = true; search.setAttribute("aria-expanded", "false"); };
+    const choose = (option) => { select.value = option.value; select.dispatchEvent(new Event("change", {bubbles: true})); search.value = option.textContent.trim(); close(); search.focus(); };
+    const render = () => {
+      const query = search.value.trim().toLocaleLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const matches = options.filter((option) => !query || normalized(`${option.textContent} ${option.value}`).includes(query)).slice(0, query ? 20 : 7);
+      results.replaceChildren();
+      matches.forEach((option) => {
+        const button = document.createElement("button"); button.type = "button"; button.role = "option";
+        button.className = "admin-phone-country-result"; button.textContent = option.textContent.trim();
+        button.setAttribute("aria-selected", String(option.value === select.value));
+        button.addEventListener("click", () => choose(option)); results.appendChild(button);
+      });
+      empty.hidden = matches.length > 0; results.hidden = matches.length === 0;
+      search.setAttribute("aria-expanded", String(matches.length > 0));
+    };
+    search.addEventListener("focus", render); search.addEventListener("input", render);
+    search.addEventListener("search", (event) => { event.preventDefault(); render(); });
+    search.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); results.querySelector('[role="option"]')?.click(); }
+      else if (event.key === "Escape") { event.preventDefault(); search.value = ""; empty.hidden = true; close(); }
+      else if (event.key === "ArrowDown") { event.preventDefault(); results.querySelector('[role="option"]')?.focus(); }
+    });
+  });
   const csrfToken = document.querySelector('meta[name="admin-csrf-token"]')?.content;
   document.querySelectorAll('form[method="post"], form[method="POST"]').forEach((form) => {
     if (csrfToken && !form.querySelector('input[name="csrf_token"]')) {
@@ -9,8 +39,17 @@ document.addEventListener("DOMContentLoaded", () => {
       form.prepend(input);
     }
     form.addEventListener("submit", (event) => {
+      if (document.activeElement?.matches("[data-phone-country-search]")) { event.preventDefault(); return; }
       const message = form.dataset.confirmSubmit;
-      if (message && !window.confirm(message)) event.preventDefault();
+      if (message && !window.confirm(message)) { event.preventDefault(); return; }
+      if (form.matches(".admin-booking-form")) {
+        if (form.dataset.submitting === "true") { event.preventDefault(); return; }
+        form.dataset.submitting = "true";
+        form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach((button) => {
+          button.disabled = true; button.setAttribute("aria-busy", "true");
+          if (button.tagName === "BUTTON") button.textContent = "A guardar…";
+        });
+      }
     });
   });
 
@@ -207,6 +246,7 @@ document.addEventListener("DOMContentLoaded", () => {
     phone: document.getElementById("client_phone"),
     email: document.getElementById("client_email"),
     language: document.getElementById("language"),
+    phoneCountry: document.getElementById("phone_country"),
   };
   let timer;
   let controller;
@@ -258,6 +298,7 @@ document.addEventListener("DOMContentLoaded", () => {
     search.value = customer.name;
     fields.name.value = customer.name;
     fields.phone.value = customer.phone;
+    if (fields.phoneCountry) fields.phoneCountry.value = customer.phone_country || "PT";
     fields.email.value = customer.email;
     fields.language.value = customer.language;
     showSummary(customer);
@@ -269,6 +310,7 @@ document.addEventListener("DOMContentLoaded", () => {
     search.value = "";
     fields.name.value = "";
     fields.phone.value = "";
+    if (fields.phoneCountry) fields.phoneCountry.value = "PT";
     fields.email.value = "";
     fields.language.value = "pt";
     summary.hidden = true;
